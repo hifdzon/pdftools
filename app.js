@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Anti-tabrakan kolom Amount, expand ke kiri untuk angka, drag handle)
+// Edit PDF (Tanpa geser saat diklik, tanpa teks ganda, drag handle absolute)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -546,21 +546,21 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih di posisi ASLI (diperlebar ke kiri untuk angka agar tidak menyisakan bayangan)
+        // 2. Mask putih di posisi ASLI hanya jika benar-benar diedit atau digeser
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
-          if (editObj.newText === editObj.originalText && !editObj.moved) return;
+          const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
+          if (!isDirty) return;
           const origW = editObj.wPct * viewport.width;
-          const extraLeft = editObj.isNumeric ? Math.max(8, origW * 0.25) : 1;
           const origMask = document.createElement("div");
           origMask.className = "absolute z-10 bg-white pointer-events-none";
-          origMask.style.left = `${Math.max(0, editObj.origXPct * viewport.width - extraLeft)}px`;
-          origMask.style.top = `${editObj.origYPct * viewport.height + 1}px`;
-          origMask.style.width = `${Math.max(6, origW + extraLeft - 1)}px`;
-          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 2)}px`;
+          origMask.style.left = `${editObj.origXPct * viewport.width + 0.5}px`;
+          origMask.style.top = `${editObj.origYPct * viewport.height + 0.5}px`;
+          origMask.style.width = `${Math.max(4, origW - 1)}px`;
+          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 1)}px`;
           layer.appendChild(origMask);
         });
 
-        // 3. Inline input polos + grip geser (expand ke kiri untuk angka)
+        // 3. Inline input (posisi tetap sama persis dengan teks asli saat belum di-edit)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -580,14 +580,11 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const editObj = textEditsByPage[pageIndex][runId];
 
           if (editObj) {
+            const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
             const boxH = Math.max(14, editObj.hPct * viewport.height);
             const origW = editObj.wPct * viewport.width;
-            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
-            const textNeedW = Math.max(origW, editObj.newText.length * pxFont * 0.62 + 8);
-            const boxW = Math.max(24, textNeedW);
-
-            const origRightPx = editObj.xPct * viewport.width + origW;
-            const curLeftPx = editObj.isNumeric ? Math.max(0, origRightPx - boxW) : editObj.xPct * viewport.width;
+            const boxW = Math.max(16, origW);
+            const curLeftPx = editObj.xPct * viewport.width;
             const curTopPx = editObj.yPct * viewport.height;
 
             const wrap = document.createElement("div");
@@ -595,20 +592,23 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             wrap.style.top = `${curTopPx}px`;
             wrap.style.width = `${boxW}px`;
             wrap.style.height = `${boxH}px`;
-            wrap.className = "group absolute z-20 flex items-center";
+            wrap.className = "group absolute z-20";
 
             const grip = document.createElement("span");
             grip.title = "Tahan untuk geser posisi";
             grip.textContent = "⋮";
             grip.className =
-              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
+              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 absolute -left-3 top-0 w-3 h-full flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
 
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
             input.dataset.runId = runId;
+            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
             input.style.fontSize = `${pxFont}px`;
-            input.className = `w-full h-full bg-white text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none ${
+            input.className = `w-full h-full ${
+              isDirty ? "bg-white text-slate-950" : "bg-transparent text-transparent caret-indigo-600"
+            } font-medium p-0 m-0 border-0 ring-1 ring-indigo-400/50 leading-none focus:outline-none ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
@@ -628,6 +628,11 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(input.value.trim());
               input.classList.toggle("text-right", editObj.isNumeric);
               input.classList.toggle("text-left", !editObj.isNumeric);
+              const dirtyNow = editObj.newText !== editObj.originalText || editObj.moved;
+              input.classList.toggle("bg-white", dirtyNow);
+              input.classList.toggle("text-slate-950", dirtyNow);
+              input.classList.toggle("bg-transparent", !dirtyNow);
+              input.classList.toggle("text-transparent", !dirtyNow);
             });
             input.addEventListener("keydown", (ev) => {
               if (ev.key === "Escape") {
@@ -798,28 +803,25 @@ runEraseDownloadBtn?.addEventListener("click", () =>
           const clean = e.newText.trim();
           const origW = e.wPct * tempCanvas.width;
           const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
-          const extraLeft = e.isNumeric ? Math.max(8, origW * 0.25) : 1;
 
-          // Tutup posisi lama (diperlebar ke kiri untuk angka)
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(
-            Math.max(0, e.origXPct * tempCanvas.width - extraLeft),
+            e.origXPct * tempCanvas.width + 0.5,
             e.origYPct * tempCanvas.height + 0.5,
-            Math.max(8, origW + extraLeft),
+            Math.max(6, origW - 1),
             mh
           );
 
-          // Tutup posisi baru
-          const mx = Math.max(0, e.xPct * tempCanvas.width - extraLeft);
+          const mx = e.xPct * tempCanvas.width + 0.5;
           const my = e.yPct * tempCanvas.height + 0.5;
-          const mw = Math.max(8, origW + extraLeft);
+          const mw = Math.max(6, origW - 1);
           ctx.fillRect(mx, my, mw, mh);
 
           if (clean) {
             let px = Math.max(9, e.fontSizePt * scale);
             ctx.font = `${px}px Helvetica, Arial, sans-serif`;
             const measuredW = ctx.measureText(clean).width;
-            const maxAllowedW = Math.max(12, mw - 2);
+            const maxAllowedW = Math.max(10, mw - 2);
             if (measuredW > maxAllowedW) {
               px = Math.max(7, px * (maxAllowedW / measuredW));
               ctx.font = `${px}px Helvetica, Arial, sans-serif`;
@@ -891,21 +893,18 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
         const origW = e.wPct * width;
         const boxH = Math.max(6, e.hPct * height - 2);
-        const extraLeft = e.isNumeric ? Math.max(4, origW * 0.25) : 1;
-        const boxW = Math.max(8, origW + extraLeft);
+        const boxW = Math.max(6, origW - 1);
 
-        // Tutup posisi lama
         page.drawRectangle({
-          x: Math.max(0, e.origXPct * width - extraLeft),
-          y: height - (e.origYPct + e.hPct) * height + 1,
+          x: e.origXPct * width + 0.5,
+          y: height - (e.origYPct + e.hPct) * height + 0.5,
           width: boxW,
           height: boxH,
           color: rgb(1, 1, 1)
         });
 
-        // Tutup posisi baru
-        const boxX = Math.max(0, e.xPct * width - extraLeft);
-        const boxY = height - (e.yPct + e.hPct) * height + 1;
+        const boxX = e.xPct * width + 0.5;
+        const boxY = height - (e.yPct + e.hPct) * height + 0.5;
         page.drawRectangle({
           x: boxX,
           y: boxY,
