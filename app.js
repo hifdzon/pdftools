@@ -32,8 +32,7 @@ let highlightTextBoxes = true;
 
 let erasePdfProxy = null;
 let deletedPages = new Set();
-let erasersByPage = {}; // { [pageIndex]: [{ id, xPct, yPct, wPct, hPct }] }
-// { [pageIndex]: { [runId]: { id, originalText, newText, maskX, maskY, maskW, maskH, xPct, yPct, wPct, hPct, fontSizePt, isNumeric } } }
+let erasersByPage = {};
 let textEditsByPage = {};
 let activeEditDrag = null;
 
@@ -398,7 +397,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline Text +/- Karakter, +/- Font Size, Drag Handle, Simetris Mask)
+// Edit PDF (Inline Text +/- Karakter, +/- Font Size, Drag Handle, Simetris Export)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -438,6 +437,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       const pageIndex = p - 1;
       const page = await erasePdfProxy.getPage(p);
       const viewport = page.getViewport({ scale: zoom });
+      const baseViewport = page.getViewport({ scale: 1 });
       const textContent = await page.getTextContent();
 
       const card = document.createElement("div");
@@ -502,7 +502,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask simetris untuk teks yang sedang diedit (tetap di koordinat asli)
+        // 2. Mask simetris untuk teks yang sedang diedit (di koordinat asli)
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const maskEl = document.createElement("div");
           maskEl.className = "absolute bg-white pointer-events-none";
@@ -522,6 +522,11 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const leftPx = tx[4];
           const topPx = tx[5] - fontHeight;
 
+          const baseTx = window.pdfjsLib.Util.transform(baseViewport.transform, item.transform);
+          const baseFontPt = Math.max(6.5, Math.hypot(baseTx[2], baseTx[3]));
+          const baseLeftPt = baseTx[4];
+          const baseBaselinePt = baseViewport.height - baseTx[5];
+
           const runId = `${idx}-${item.str.slice(0, 12)}`;
           const editObj = textEditsByPage[pageIndex][runId];
 
@@ -529,37 +534,37 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             const wrap = document.createElement("div");
             wrap.style.left = `${editObj.xPct * 100}%`;
             wrap.style.top = `${editObj.yPct * 100}%`;
-            wrap.className = "absolute inline-flex items-center bg-white border border-indigo-500/90 shadow-sm";
+            wrap.className = "absolute inline-flex items-center bg-white border border-indigo-500/90 shadow-sm max-w-[95%]";
 
             const handle = document.createElement("button");
             handle.type = "button";
             handle.title = "Geser posisi teks";
             handle.textContent = "⋮⋮";
-            handle.className = "px-1 py-0.5 text-[10px] leading-none text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-grab active:cursor-grabbing border-r border-indigo-300";
+            handle.className = "px-1 py-0.5 text-[10px] leading-none text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-grab active:cursor-grabbing border-r border-indigo-300 shrink-0";
 
             const decCharBtn = document.createElement("button");
             decCharBtn.type = "button";
             decCharBtn.title = "Kurangi 1 karakter di akhir";
             decCharBtn.textContent = "⌫";
-            decCharBtn.className = "px-1 text-[10px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+            decCharBtn.className = "px-1 text-[10px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
 
             const addSpaceBtn = document.createElement("button");
             addSpaceBtn.type = "button";
-            addSpaceBtn.title = "Tambah spasi/huruf di akhir";
+            addSpaceBtn.title = "Tambah spasi di akhir";
             addSpaceBtn.textContent = "+";
-            addSpaceBtn.className = "px-1 text-[10px] leading-none text-emerald-700 hover:bg-emerald-50 border-r border-slate-200";
+            addSpaceBtn.className = "px-1 text-[10px] leading-none text-emerald-700 hover:bg-emerald-50 border-r border-slate-200 shrink-0";
 
             const fontMinusBtn = document.createElement("button");
             fontMinusBtn.type = "button";
             fontMinusBtn.title = "Perkecil ukuran huruf";
             fontMinusBtn.textContent = "A-";
-            fontMinusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+            fontMinusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
 
             const fontPlusBtn = document.createElement("button");
             fontPlusBtn.type = "button";
             fontPlusBtn.title = "Perbesar ukuran huruf";
             fontPlusBtn.textContent = "A+";
-            fontPlusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+            fontPlusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
 
             const input = document.createElement("input");
             input.type = "text";
@@ -569,9 +574,8 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               const pxFont = Math.max(8, editObj.fontSizePt * zoom);
               input.style.fontSize = `${pxFont}px`;
               input.style.height = `${Math.max(16, editObj.maskH * viewport.height)}px`;
-              const baseW = Math.max(52, editObj.maskW * viewport.width);
-              const extraW = Math.max(0, (editObj.newText.length - editObj.originalText.length) * pxFont * 0.55);
-              input.style.width = `${Math.min(420, baseW + extraW)}px`;
+              const cellW = Math.max(36, editObj.maskW * viewport.width);
+              input.style.width = `${editObj.isNumeric ? cellW : Math.min(240, Math.max(cellW, editObj.newText.length * pxFont * 0.58))}px`;
               input.className = `bg-transparent text-slate-950 font-medium px-1 leading-none focus:outline-none ${
                 editObj.isNumeric ? "text-right" : "text-left"
               }`;
@@ -582,7 +586,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             delBtn.type = "button";
             delBtn.title = "Batalkan edit teks ini";
             delBtn.textContent = "×";
-            delBtn.className = "px-1 text-[11px] leading-none text-rose-700 hover:bg-rose-50 border-l border-slate-200";
+            delBtn.className = "px-1 text-[11px] leading-none text-rose-700 hover:bg-rose-50 border-l border-slate-200 shrink-0";
 
             input.addEventListener("click", (ev) => ev.stopPropagation());
             input.addEventListener("input", () => {
@@ -694,7 +698,9 @@ async function renderAllPagesEditor(file, keepEdits = false) {
                 yPct,
                 wPct,
                 hPct,
-                fontSizePt: Math.max(7, fontHeight / zoom),
+                baseLeftPt,
+                baseBaselinePt,
+                fontSizePt: baseFontPt,
                 isNumeric: /^[\d.,$+\-\s]+$/.test(item.str.trim())
               };
               redrawLayer();
@@ -787,7 +793,8 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (deletedPages.has(pageIndex)) continue;
 
         const page = await erasePdfProxy.getPage(p);
-        const viewport = page.getViewport({ scale: 1.5 });
+        const viewport = page.getViewport({ scale: 2.0 });
+        const origViewport = page.getViewport({ scale: 1 });
         const tempCanvas = document.createElement("canvas");
         tempCanvas.width = viewport.width;
         tempCanvas.height = viewport.height;
@@ -797,17 +804,17 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         ctx.fillStyle = "#ffffff";
         for (const m of erasersByPage[pageIndex] || []) {
           ctx.fillRect(
-            m.xPct * tempCanvas.width + 1,
-            m.yPct * tempCanvas.height + 1,
-            Math.max(2, m.wPct * tempCanvas.width - 2),
-            Math.max(2, m.hPct * tempCanvas.height - 2)
+            m.xPct * tempCanvas.width + 2,
+            m.yPct * tempCanvas.height + 2,
+            Math.max(2, m.wPct * tempCanvas.width - 4),
+            Math.max(2, m.hPct * tempCanvas.height - 4)
           );
         }
 
         const edits = Object.values(textEditsByPage[pageIndex] || {});
         for (const e of edits) {
-          const padX = 1.5;
-          const padY = 1.0;
+          const padX = 2;
+          const padY = 1.5;
           const mx = e.maskX * tempCanvas.width + padX;
           const my = e.maskY * tempCanvas.height + padY;
           const mw = Math.max(4, e.maskW * tempCanvas.width - padX * 2);
@@ -816,22 +823,29 @@ runEraseDownloadBtn?.addEventListener("click", () =>
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(mx, my, mw, mh);
 
-          if (e.newText && e.newText.trim()) {
-            const px = Math.max(9, e.fontSizePt * (viewport.width / page.getViewport({ scale: 1 }).width));
+          const clean = e.newText.trim();
+          if (clean) {
+            const px = Math.max(10, e.fontSizePt * (viewport.width / origViewport.width));
             ctx.font = `${px}px Helvetica, Arial, sans-serif`;
             ctx.fillStyle = "#0f172a";
-            ctx.textBaseline = "top";
-            const tx = e.xPct * tempCanvas.width;
-            const ty = e.yPct * tempCanvas.height + padY;
-            ctx.textAlign = "left";
-            ctx.fillText(e.newText, tx, ty);
+            ctx.textBaseline = "bottom";
+            const moved = Math.abs(e.xPct - e.maskX) > 0.003 || Math.abs(e.yPct - e.maskY) > 0.003;
+            const baselineY = moved
+              ? (e.yPct + e.maskH) * tempCanvas.height - 1
+              : (origViewport.height - e.baseBaselinePt) * (viewport.height / origViewport.height);
+            if (!moved && e.isNumeric) {
+              ctx.textAlign = "right";
+              ctx.fillText(clean, mx + mw, baselineY);
+            } else {
+              ctx.textAlign = "left";
+              ctx.fillText(clean, moved ? e.xPct * tempCanvas.width + 2 : mx, baselineY);
+            }
           }
         }
 
-        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.92);
+        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.94);
         const jpgBytes = Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0));
         const embedded = await outDoc.embedJpg(jpgBytes);
-        const origViewport = page.getViewport({ scale: 1 });
         const outPage = outDoc.addPage([origViewport.width, origViewport.height]);
         outPage.drawImage(embedded, { x: 0, y: 0, width: origViewport.width, height: origViewport.height });
       }
@@ -896,11 +910,16 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (clean) {
           const size = Math.max(6.5, Math.min(48, Number(e.fontSizePt) || 9.5));
           const textW = font.widthOfTextAtSize(clean, size);
-          const drawX = e.xPct * width + padX;
-          const drawY = height - (e.yPct + e.maskH) * height + padY + Math.max(0.5, (maskH - size) * 0.25);
+          const moved = Math.abs(e.xPct - e.maskX) > 0.003 || Math.abs(e.yPct - e.maskY) > 0.003;
+          const drawY = moved
+            ? height - (e.yPct + e.maskH) * height + padY
+            : (typeof e.baseBaselinePt === "number" ? e.baseBaselinePt : maskY);
+          const drawX = moved
+            ? e.xPct * width + padX
+            : (e.isNumeric ? Math.max(maskX, maskX + maskW - textW) : maskX);
 
           page.drawText(clean, {
-            x: e.isNumeric && e.xPct === e.maskX ? Math.max(maskX, maskX + maskW - textW) : drawX,
+            x: drawX,
             y: drawY,
             size,
             font,
