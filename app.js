@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Satu sumber koordinat, anti duplikat/tumpuk, drag saat tahan handle/Alt)
+// Edit PDF (Anti-tabrakan kolom Amount, expand ke kiri untuk angka, drag handle)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -546,19 +546,21 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih di posisi ASLI (sebelum digeser) agar teks lama hilang bersih
+        // 2. Mask putih di posisi ASLI (diperlebar ke kiri untuk angka agar tidak menyisakan bayangan)
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           if (editObj.newText === editObj.originalText && !editObj.moved) return;
+          const origW = editObj.wPct * viewport.width;
+          const extraLeft = editObj.isNumeric ? Math.max(8, origW * 0.25) : 1;
           const origMask = document.createElement("div");
           origMask.className = "absolute z-10 bg-white pointer-events-none";
-          origMask.style.left = `${editObj.origXPct * viewport.width + 1}px`;
+          origMask.style.left = `${Math.max(0, editObj.origXPct * viewport.width - extraLeft)}px`;
           origMask.style.top = `${editObj.origYPct * viewport.height + 1}px`;
-          origMask.style.width = `${Math.max(4, editObj.wPct * viewport.width - 2)}px`;
+          origMask.style.width = `${Math.max(6, origW + extraLeft - 1)}px`;
           origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 2)}px`;
           layer.appendChild(origMask);
         });
 
-        // 3. Inline input polos + grip geser (muncul saat hover/fokus)
+        // 3. Inline input polos + grip geser (expand ke kiri untuk angka)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -580,8 +582,12 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           if (editObj) {
             const boxH = Math.max(14, editObj.hPct * viewport.height);
             const origW = editObj.wPct * viewport.width;
-            const boxW = Math.max(24, origW);
-            const curLeftPx = editObj.xPct * viewport.width;
+            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
+            const textNeedW = Math.max(origW, editObj.newText.length * pxFont * 0.62 + 8);
+            const boxW = Math.max(24, textNeedW);
+
+            const origRightPx = editObj.xPct * viewport.width + origW;
+            const curLeftPx = editObj.isNumeric ? Math.max(0, origRightPx - boxW) : editObj.xPct * viewport.width;
             const curTopPx = editObj.yPct * viewport.height;
 
             const wrap = document.createElement("div");
@@ -595,13 +601,12 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             grip.title = "Tahan untuk geser posisi";
             grip.textContent = "⋮";
             grip.className =
-              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 -ml-2.5 w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
+              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
 
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
             input.dataset.runId = runId;
-            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
             input.style.fontSize = `${pxFont}px`;
             input.className = `w-full h-full bg-white text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none ${
               editObj.isNumeric ? "text-right" : "text-left"
@@ -611,6 +616,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               ev.stopPropagation();
               if (ev.altKey) {
                 attachDrag(grip, editObj, boxW, boxH, (l, t) => {
+                  editObj.moved = true;
                   wrap.style.left = `${l}px`;
                   wrap.style.top = `${t}px`;
                 });
@@ -631,6 +637,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             });
 
             attachDrag(grip, editObj, boxW, boxH, (l, t) => {
+              editObj.moved = true;
               wrap.style.left = `${l}px`;
               wrap.style.top = `${t}px`;
             });
@@ -789,28 +796,30 @@ runEraseDownloadBtn?.addEventListener("click", () =>
           if (e.newText === e.originalText && !e.moved) continue;
 
           const clean = e.newText.trim();
+          const origW = e.wPct * tempCanvas.width;
           const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
+          const extraLeft = e.isNumeric ? Math.max(8, origW * 0.25) : 1;
 
-          // Tutup posisi lama
+          // Tutup posisi lama (diperlebar ke kiri untuk angka)
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(
-            e.origXPct * tempCanvas.width + 0.5,
+            Math.max(0, e.origXPct * tempCanvas.width - extraLeft),
             e.origYPct * tempCanvas.height + 0.5,
-            Math.max(6, e.wPct * tempCanvas.width - 1),
+            Math.max(8, origW + extraLeft),
             mh
           );
 
-          // Tutup posisi baru (jika digeser)
-          const mx = e.xPct * tempCanvas.width + 0.5;
+          // Tutup posisi baru
+          const mx = Math.max(0, e.xPct * tempCanvas.width - extraLeft);
           const my = e.yPct * tempCanvas.height + 0.5;
-          const mw = Math.max(6, e.wPct * tempCanvas.width - 1);
+          const mw = Math.max(8, origW + extraLeft);
           ctx.fillRect(mx, my, mw, mh);
 
           if (clean) {
             let px = Math.max(9, e.fontSizePt * scale);
             ctx.font = `${px}px Helvetica, Arial, sans-serif`;
             const measuredW = ctx.measureText(clean).width;
-            const maxAllowedW = Math.max(10, mw - 3);
+            const maxAllowedW = Math.max(12, mw - 2);
             if (measuredW > maxAllowedW) {
               px = Math.max(7, px * (maxAllowedW / measuredW));
               ctx.font = `${px}px Helvetica, Arial, sans-serif`;
@@ -822,7 +831,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
             if (e.isNumeric) {
               ctx.textAlign = "right";
-              ctx.fillText(clean, mx + mw - 1.5, baselineY);
+              ctx.fillText(clean, mx + mw - 1, baselineY);
             } else {
               ctx.textAlign = "left";
               ctx.fillText(clean, mx + 1.5, baselineY);
@@ -880,12 +889,14 @@ runEraseDownloadBtn?.addEventListener("click", () =>
       for (const e of edits) {
         if (e.newText === e.originalText && !e.moved) continue;
 
+        const origW = e.wPct * width;
         const boxH = Math.max(6, e.hPct * height - 2);
-        const boxW = Math.max(6, e.wPct * width - 2);
+        const extraLeft = e.isNumeric ? Math.max(4, origW * 0.25) : 1;
+        const boxW = Math.max(8, origW + extraLeft);
 
         // Tutup posisi lama
         page.drawRectangle({
-          x: e.origXPct * width + 1,
+          x: Math.max(0, e.origXPct * width - extraLeft),
           y: height - (e.origYPct + e.hPct) * height + 1,
           width: boxW,
           height: boxH,
@@ -893,7 +904,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         });
 
         // Tutup posisi baru
-        const boxX = e.xPct * width + 1;
+        const boxX = Math.max(0, e.xPct * width - extraLeft);
         const boxY = height - (e.yPct + e.hPct) * height + 1;
         page.drawRectangle({
           x: boxX,
@@ -907,13 +918,13 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (clean) {
           let size = Math.max(6.5, Math.min(48, Number(e.fontSizePt) || 9.5));
           let textW = font.widthOfTextAtSize(clean, size);
-          const maxAllowedW = Math.max(8, boxW - 3);
+          const maxAllowedW = Math.max(8, boxW - 2);
           if (textW > maxAllowedW) {
             size = Math.max(6, size * (maxAllowedW / textW));
             textW = font.widthOfTextAtSize(clean, size);
           }
 
-          const drawX = e.isNumeric ? boxX + boxW - 1.5 - textW : boxX + 1.5;
+          const drawX = e.isNumeric ? boxX + boxW - 1 - textW : boxX + 1.5;
           const drawY = typeof e.baseBaselinePt === "number" ? e.baseBaselinePt : boxY + 1;
 
           page.drawText(clean, {
