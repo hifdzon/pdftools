@@ -11,11 +11,34 @@ const runMergeBtn = document.getElementById("runMerge");
 const runSplitBtn = document.getElementById("runSplit");
 const runRotateBtn = document.getElementById("runRotate");
 
+const allPagesGrid = document.getElementById("allPagesGrid");
+const eraserWEl = document.getElementById("eraserW");
+const eraserHEl = document.getElementById("eraserH");
+const eraserWVal = document.getElementById("eraserWVal");
+const eraserHVal = document.getElementById("eraserHVal");
+const eraseExportModeEl = document.getElementById("eraseExportMode");
+const runEraseDownloadBtn = document.getElementById("runEraseDownload");
+
 let selectedFiles = [];
 let libsReady = false;
 
+let erasePdfProxy = null;
+let deletedPages = new Set();
+let erasersByPage = {};
+
 function setStatus(message, type = "info") {
-  statusBox.classList.remove("hidden", "border-amber-500/40", "bg-amber-500/10", "text-amber-200", "border-rose-500/40", "bg-rose-500/10", "text-rose-200", "border-emerald-500/40", "bg-emerald-500/10", "text-emerald-200");
+  statusBox.classList.remove(
+    "hidden",
+    "border-amber-500/40",
+    "bg-amber-500/10",
+    "text-amber-200",
+    "border-rose-500/40",
+    "bg-rose-500/10",
+    "text-rose-200",
+    "border-emerald-500/40",
+    "bg-emerald-500/10",
+    "text-emerald-200"
+  );
   if (type === "error") {
     statusBox.classList.add("border-rose-500/40", "bg-rose-500/10", "text-rose-200");
   } else if (type === "success") {
@@ -69,12 +92,16 @@ async function initLibraries() {
         "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
     }
 
-    libsReady = Boolean(window.PDFLib);
+    libsReady = Boolean(window.PDFLib && window.pdfjsLib);
     if (libsReady) {
       libStatus.textContent = "Siap Digunakan";
       libStatus.className = "text-xs px-2.5 py-1 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30";
+      if (selectedFiles[0]) {
+        await renderPreview(selectedFiles[0]);
+        await renderAllPagesEditor(selectedFiles[0]);
+      }
     } else {
-      throw new Error("PDFLib tidak terdeteksi");
+      throw new Error("PDFLib atau pdfjsLib tidak terdeteksi");
     }
   } catch (err) {
     libsReady = false;
@@ -134,9 +161,13 @@ dropZone.addEventListener("drop", async (e) => {
 
 clearBtn.addEventListener("click", () => {
   selectedFiles = [];
+  erasePdfProxy = null;
+  deletedPages = new Set();
+  erasersByPage = {};
   fileInput.value = "";
   fileList.innerHTML = "";
   previewGrid.innerHTML = "";
+  if (allPagesGrid) allPagesGrid.innerHTML = "";
   statusBox.classList.add("hidden");
 });
 
@@ -145,6 +176,7 @@ async function addFiles(files) {
   selectedFiles = [...selectedFiles, ...files];
   renderFileList();
   await renderPreview(selectedFiles[0]);
+  await renderAllPagesEditor(selectedFiles[0]);
   setStatus(`${selectedFiles.length} file PDF siap diproses.`, "info");
 }
 
@@ -170,7 +202,10 @@ function renderFileList() {
     upBtn.addEventListener("click", async () => {
       [selectedFiles[i - 1], selectedFiles[i]] = [selectedFiles[i], selectedFiles[i - 1]];
       renderFileList();
-      if (i === 1) await renderPreview(selectedFiles[0]);
+      if (i === 1) {
+        await renderPreview(selectedFiles[0]);
+        await renderAllPagesEditor(selectedFiles[0]);
+      }
     });
 
     const downBtn = document.createElement("button");
@@ -182,7 +217,10 @@ function renderFileList() {
     downBtn.addEventListener("click", async () => {
       [selectedFiles[i], selectedFiles[i + 1]] = [selectedFiles[i + 1], selectedFiles[i]];
       renderFileList();
-      if (i === 0) await renderPreview(selectedFiles[0]);
+      if (i === 0) {
+        await renderPreview(selectedFiles[0]);
+        await renderAllPagesEditor(selectedFiles[0]);
+      }
     });
 
     const delBtn = document.createElement("button");
@@ -194,6 +232,7 @@ function renderFileList() {
       selectedFiles.splice(i, 1);
       renderFileList();
       await renderPreview(selectedFiles[0]);
+      await renderAllPagesEditor(selectedFiles[0]);
     });
 
     actions.append(upBtn, downBtn, delBtn);
@@ -337,6 +376,241 @@ runRotateBtn.addEventListener("click", () =>
 
     downloadBytes(await doc.save(), `rotated-${angle}.pdf`);
     setStatus(`Selesai! File rotated-${angle}.pdf berhasil diunduh.`, "success");
+  })
+);
+
+// Edit PDF (Seluruh halaman + Klik-Hapus + Hapus Halaman)
+eraserWEl?.addEventListener("input", () => {
+  eraserWVal.textContent = `${eraserWEl.value}px`;
+});
+eraserHEl?.addEventListener("input", () => {
+  eraserHVal.textContent = `${eraserHEl.value}px`;
+});
+
+async function renderAllPagesEditor(file) {
+  if (!allPagesGrid) return;
+  allPagesGrid.innerHTML = "";
+  deletedPages = new Set();
+  erasersByPage = {};
+  erasePdfProxy = null;
+
+  if (!file || !window.pdfjsLib) return;
+
+  try {
+    const buf = await file.arrayBuffer();
+    erasePdfProxy = await window.pdfjsLib.getDocument({ data: buf }).promise;
+
+    for (let p = 1; p <= erasePdfProxy.numPages; p++) {
+      const pageIndex = p - 1;
+      const page = await erasePdfProxy.getPage(p);
+      const viewport = page.getViewport({ scale: 0.75 });
+
+      const card = document.createElement("div");
+      card.className = "bg-slate-950 border border-slate-800 rounded-xl p-3 space-y-2";
+
+      const header = document.createElement("div");
+      header.className = "flex items-center justify-between text-xs";
+
+      const title = document.createElement("span");
+      title.className = "font-medium text-slate-300";
+      title.textContent = `Halaman ${p}`;
+
+      const actions = document.createElement("div");
+      actions.className = "flex items-center gap-1.5";
+
+      const undoBtn = document.createElement("button");
+      undoBtn.type = "button";
+      undoBtn.textContent = "Undo Mask";
+      undoBtn.className = "px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200";
+
+      const togglePageBtn = document.createElement("button");
+      togglePageBtn.type = "button";
+      togglePageBtn.textContent = "Hapus Hal";
+      togglePageBtn.className = "px-2 py-1 rounded bg-rose-950 hover:bg-rose-900 text-rose-200 border border-rose-800";
+
+      actions.append(undoBtn, togglePageBtn);
+      header.append(title, actions);
+
+      const stage = document.createElement("div");
+      stage.className = "relative select-none cursor-crosshair overflow-hidden rounded border border-slate-800 bg-white";
+
+      const canvas = document.createElement("canvas");
+      canvas.width = viewport.width;
+      canvas.height = viewport.height;
+      canvas.className = "block w-full h-auto";
+      await page.render({ canvasContext: canvas.getContext("2d"), viewport }).promise;
+
+      const layer = document.createElement("div");
+      layer.className = "absolute inset-0";
+
+      const redrawMasks = () => {
+        layer.innerHTML = "";
+        const masks = erasersByPage[pageIndex] || [];
+        masks.forEach((m) => {
+          const box = document.createElement("button");
+          box.type = "button";
+          box.title = "Klik untuk hapus mask ini";
+          box.className = "absolute bg-white border border-rose-400/70 hover:border-rose-600 opacity-95";
+          box.style.left = `${m.xPct * 100}%`;
+          box.style.top = `${m.yPct * 100}%`;
+          box.style.width = `${m.wPct * 100}%`;
+          box.style.height = `${m.hPct * 100}%`;
+          box.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            erasersByPage[pageIndex] = (erasersByPage[pageIndex] || []).filter((x) => x.id !== m.id);
+            redrawMasks();
+          });
+          layer.appendChild(box);
+        });
+      };
+
+      layer.addEventListener("click", (ev) => {
+        if (deletedPages.has(pageIndex) || ev.target !== layer) return;
+        const rect = layer.getBoundingClientRect();
+        const wPx = Number(eraserWEl?.value) || 110;
+        const hPx = Number(eraserHEl?.value) || 24;
+
+        const wPct = Math.min(0.95, wPx / rect.width);
+        const hPct = Math.min(0.95, hPx / rect.height);
+        const centerX = (ev.clientX - rect.left) / rect.width;
+        const centerY = (ev.clientY - rect.top) / rect.height;
+
+        const xPct = Math.max(0, Math.min(1 - wPct, centerX - wPct / 2));
+        const yPct = Math.max(0, Math.min(1 - hPct, centerY - hPct / 2));
+
+        if (!erasersByPage[pageIndex]) erasersByPage[pageIndex] = [];
+        erasersByPage[pageIndex].push({
+          id: `${Date.now()}-${Math.random()}`,
+          xPct,
+          yPct,
+          wPct,
+          hPct
+        });
+        redrawMasks();
+      });
+
+      undoBtn.addEventListener("click", () => {
+        if (!erasersByPage[pageIndex]?.length) return;
+        erasersByPage[pageIndex].pop();
+        redrawMasks();
+      });
+
+      togglePageBtn.addEventListener("click", () => {
+        if (deletedPages.has(pageIndex)) {
+          deletedPages.delete(pageIndex);
+          card.classList.remove("opacity-40");
+          togglePageBtn.textContent = "Hapus Hal";
+        } else {
+          deletedPages.add(pageIndex);
+          card.classList.add("opacity-40");
+          togglePageBtn.textContent = "Batal Hapus";
+        }
+      });
+
+      stage.append(canvas, layer);
+      card.append(header, stage);
+      allPagesGrid.appendChild(card);
+    }
+  } catch (err) {
+    setStatus(`Gagal memuat editor semua halaman: ${err.message}`, "error");
+  }
+}
+
+runEraseDownloadBtn?.addEventListener("click", () =>
+  withBusy(runEraseDownloadBtn, async () => {
+    if (!selectedFiles[0] || !erasePdfProxy) {
+      setStatus("Upload file PDF terlebih dahulu.", "error");
+      return;
+    }
+
+    const mode = eraseExportModeEl?.value || "overlay";
+    const baseName = selectedFiles[0].name.replace(/\.pdf$/i, "");
+
+    if (mode === "flatten") {
+      setStatus("Merender & menghapus area secara permanen...", "info");
+      const { PDFDocument } = window.PDFLib;
+      const outDoc = await PDFDocument.create();
+
+      for (let p = 1; p <= erasePdfProxy.numPages; p++) {
+        const pageIndex = p - 1;
+        if (deletedPages.has(pageIndex)) continue;
+
+        const page = await erasePdfProxy.getPage(p);
+        const viewport = page.getViewport({ scale: 1.5 });
+        const tempCanvas = document.createElement("canvas");
+        tempCanvas.width = viewport.width;
+        tempCanvas.height = viewport.height;
+        const ctx = tempCanvas.getContext("2d");
+        await page.render({ canvasContext: ctx, viewport }).promise;
+
+        ctx.fillStyle = "#ffffff";
+        for (const m of erasersByPage[pageIndex] || []) {
+          ctx.fillRect(
+            m.xPct * tempCanvas.width,
+            m.yPct * tempCanvas.height,
+            m.wPct * tempCanvas.width,
+            m.hPct * tempCanvas.height
+          );
+        }
+
+        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.92);
+        const jpgBytes = Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0));
+        const embedded = await outDoc.embedJpg(jpgBytes);
+
+        const origViewport = page.getViewport({ scale: 1 });
+        const outPage = outDoc.addPage([origViewport.width, origViewport.height]);
+        outPage.drawImage(embedded, {
+          x: 0,
+          y: 0,
+          width: origViewport.width,
+          height: origViewport.height
+        });
+      }
+
+      if (!outDoc.getPageCount()) {
+        setStatus("Semua halaman ditandai hapus—tidak ada halaman tersisa.", "error");
+        return;
+      }
+
+      downloadBytes(await outDoc.save(), `${baseName}-cleaned-flat.pdf`);
+      setStatus("Selesai! PDF hasil hapus permanen terunduh.", "success");
+      return;
+    }
+
+    setStatus("Menerapkan mask & membuang halaman terpilih...", "info");
+    const { PDFDocument, rgb } = window.PDFLib;
+    const srcDoc = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
+    const keepIndices = srcDoc
+      .getPageIndices()
+      .filter((idx) => !deletedPages.has(idx));
+
+    if (!keepIndices.length) {
+      setStatus("Semua halaman ditandai hapus—tidak ada halaman tersisa.", "error");
+      return;
+    }
+
+    const outDoc = await PDFDocument.create();
+    const copied = await outDoc.copyPages(srcDoc, keepIndices);
+    copied.forEach((p) => outDoc.addPage(p));
+
+    keepIndices.forEach((origIdx, newIdx) => {
+      const masks = erasersByPage[origIdx] || [];
+      if (!masks.length) return;
+      const page = outDoc.getPage(newIdx);
+      const { width, height } = page.getSize();
+      for (const m of masks) {
+        page.drawRectangle({
+          x: m.xPct * width,
+          y: height - (m.yPct + m.hPct) * height,
+          width: m.wPct * width,
+          height: m.hPct * height,
+          color: rgb(1, 1, 1)
+        });
+      }
+    });
+
+    downloadBytes(await outDoc.save(), `${baseName}-edited.pdf`);
+    setStatus("Selesai! PDF hasil edit terunduh.", "success");
   })
 );
 

@@ -7,8 +7,8 @@
   <script src="https://cdn.tailwindcss.com"></script>
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
-  <header class="border-b border-slate-800 bg-slate-900/70 backdrop-blur sticky top-0 z-10">
-    <div class="max-w-5xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
+  <header class="border-b border-slate-800 bg-slate-900/70 backdrop-blur sticky top-0 z-20">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
       <div>
         <h1 class="text-xl font-bold tracking-tight">PDF Tools</h1>
         <p class="text-xs text-slate-400">Proses lokal di browser — file tidak diunggah ke server</p>
@@ -24,7 +24,7 @@
     </div>
   </header>
 
-  <main class="max-w-5xl mx-auto px-4 py-8 space-y-6">
+  <main class="max-w-6xl mx-auto px-4 py-8 space-y-6">
     <!-- Tab Tool -->
     <div class="flex flex-wrap gap-2" role="tablist">
       <button type="button" data-tab="merge" class="tab-btn px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">
@@ -36,11 +36,9 @@
       <button type="button" data-tab="rotate" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
         Rotate PDF
       </button>
-      <!-- Tambahkan di bar tab (role="tablist") -->
-<button type="button" data-tab="edit" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
-  Edit PDF
-</button>
-
+      <button type="button" data-tab="edit" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
+        Edit PDF
+      </button>
     </div>
 
     <!-- Upload & Drop Area -->
@@ -86,81 +84,50 @@
         </button>
       </div>
     </div>
-    <!-- Panel Edit (tambahkan setelah #panel-rotate) -->
-<div id="panel-edit" class="tool-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
-  <div>
-    <h2 class="font-semibold">Edit PDF (File Pertama)</h2>
-    <p class="text-sm text-slate-400">Tambahkan teks, stempel, atau gambar tanda tangan/cap langsung di browser.</p>
-  </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-    <div class="space-y-1">
-      <label for="editPages" class="text-xs text-slate-400">Target Halaman</label>
-      <input id="editPages" type="text" value="all" placeholder="all atau 1, 2-3"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-    </div>
-    <div class="space-y-1">
-      <label for="editPosition" class="text-xs text-slate-400">Posisi Overlay</label>
-      <select id="editPosition" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
-        <option value="bottom-right">Kanan Bawah</option>
-        <option value="bottom-left">Kiri Bawah</option>
-        <option value="top-right">Kanan Atas</option>
-        <option value="top-left">Kiri Atas</option>
-        <option value="center">Tengah (Watermark)</option>
-      </select>
-    </div>
-    <div class="space-y-1">
-      <label for="editStamp" class="text-xs text-slate-400">Stempel Cepat</label>
-      <select id="editStamp" class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm">
-        <option value="">— Tanpa Stempel —</option>
-        <option value="APPROVED">APPROVED</option>
-        <option value="DRAFT">DRAFT</option>
-        <option value="COPY">COPY</option>
-        <option value="VERIFIED">VERIFIED</option>
-      </select>
-    </div>
-  </div>
+    <!-- Panel Edit (Klik & Hapus Isi Semua Halaman) -->
+    <div id="panel-edit" class="tool-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="font-semibold">Klik &amp; Hapus Isi Halaman PDF</h2>
+          <p class="text-sm text-slate-400">
+            Seluruh halaman tampil di bawah. Klik teks/area untuk menghapus (menutup dengan eraser putih), atau hapus halaman utuh.
+          </p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <select id="eraseExportMode" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs">
+            <option value="overlay">Mode Download: PDF + Eraser (teks lain tetap vector)</option>
+            <option value="flatten">Mode Download: Flatten Gambar (hapus permanen)</option>
+          </select>
+          <button id="runEraseDownload" type="button" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-medium text-white">
+            Download Hasil Edit
+          </button>
+        </div>
+      </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-    <div class="md:col-span-2 space-y-1">
-      <label for="editText" class="text-xs text-slate-400">Teks Tambahan</label>
-      <input id="editText" type="text" placeholder="Contoh: Ref. INV-2026-01 / Checked by Export"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-    </div>
-    <div class="space-y-1">
-      <label for="editFontSize" class="text-xs text-slate-400">Ukuran Teks (pt)</label>
-      <input id="editFontSize" type="number" min="8" max="64" value="12"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-    </div>
-  </div>
+      <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
+        <label class="flex items-center gap-2">
+          Lebar Eraser
+          <input id="eraserW" type="range" min="30" max="260" value="110" class="accent-indigo-500" />
+          <span id="eraserWVal">110px</span>
+        </label>
+        <label class="flex items-center gap-2">
+          Tinggi Eraser
+          <input id="eraserH" type="range" min="12" max="140" value="24" class="accent-indigo-500" />
+          <span id="eraserHVal">24px</span>
+        </label>
+        <span class="text-slate-400">Tips: klik kotak eraser untuk membatalkan (undo) area tersebut.</span>
+      </div>
 
-  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 items-end">
-    <div class="space-y-1">
-      <label for="editImageInput" class="text-xs text-slate-400">Gambar Tanda Tangan / Cap (PNG atau JPG)</label>
-      <input id="editImageInput" type="file" accept="image/png,image/jpeg"
-        class="w-full text-sm text-slate-300 file:mr-3 file:px-3 file:py-2 file:rounded-lg file:border-0 file:bg-slate-800 file:text-slate-100 hover:file:bg-slate-700" />
+      <div id="allPagesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
     </div>
-    <div class="space-y-1">
-      <label for="editImageScale" class="text-xs text-slate-400">Lebar Gambar (px)</label>
-      <input id="editImageScale" type="number" min="40" max="350" value="120"
-        class="w-full px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-sm" />
-    </div>
-  </div>
-
-  <div class="flex flex-wrap gap-3">
-    <button id="runEdit" type="button" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-medium">
-      Simpan &amp; Download Edited PDF
-    </button>
-  </div>
-</div>
-
 
     <!-- Status -->
     <div id="statusBox" class="hidden rounded-xl border px-4 py-3 text-sm"></div>
 
-    <!-- Preview -->
+    <!-- Preview Ringkas -->
     <section class="space-y-3">
-      <h3 class="text-sm font-semibold text-slate-300">Preview Halaman (File Pertama)</h3>
+      <h3 class="text-sm font-semibold text-slate-300">Preview Ringkas (File Pertama)</h3>
       <div id="previewGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-4"></div>
     </section>
   </main>
