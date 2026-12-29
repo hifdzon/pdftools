@@ -183,7 +183,9 @@ clearBtn.addEventListener("click", () => {
   fileList.innerHTML = "";
   previewGrid.innerHTML = "";
   if (allPagesGrid) allPagesGrid.innerHTML = "";
-  if (htmlDocContainer) htmlDocContainer.innerHTML = '<p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>';
+  if (htmlDocContainer) {
+    htmlDocContainer.innerHTML = '<p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>';
+  }
   statusBox.classList.add("hidden");
 });
 
@@ -402,7 +404,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline presisi + drag handle)
+// Edit PDF (Klik transparan tanpa geser & tanpa menutup garis border)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -534,15 +536,16 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       const redrawLayer = () => {
         layer.innerHTML = "";
 
+        // 1. Eraser manual (dengan inset agar tidak memotong garis border)
         (erasersByPage[pageIndex] || []).forEach((m) => {
           const box = document.createElement("button");
           box.type = "button";
           box.title = "Klik untuk hapus eraser";
           box.className = "absolute z-10 bg-white/95 border border-rose-400/70 hover:border-rose-600";
-          box.style.left = `${m.xPct * 100}%`;
-          box.style.top = `${m.yPct * 100}%`;
-          box.style.width = `${m.wPct * 100}%`;
-          box.style.height = `${m.hPct * 100}%`;
+          box.style.left = `calc(${m.xPct * 100}% + 1.5px)`;
+          box.style.top = `calc(${m.yPct * 100}% + 1px)`;
+          box.style.width = `max(2px, calc(${m.wPct * 100}% - 4px))`;
+          box.style.height = `max(2px, calc(${m.hPct * 100}% - 2px))`;
           box.addEventListener("click", (ev) => {
             ev.stopPropagation();
             erasersByPage[pageIndex] = (erasersByPage[pageIndex] || []).filter((x) => x.id !== m.id);
@@ -551,19 +554,23 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
+        // 2. Mask putih HANYA jika teks benar-benar diubah atau digeser (dengan inset border)
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
           if (!isDirty) return;
           const origW = editObj.wPct * viewport.width;
+          const insetLeft = 1.5;
+          const insetRight = 2.5;
           const origMask = document.createElement("div");
           origMask.className = "absolute z-10 bg-white pointer-events-none";
-          origMask.style.left = `${editObj.origXPct * viewport.width + 0.5}px`;
-          origMask.style.top = `${editObj.origYPct * viewport.height + 0.5}px`;
-          origMask.style.width = `${Math.max(4, origW - 1)}px`;
-          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 1)}px`;
+          origMask.style.left = `${editObj.origXPct * viewport.width + insetLeft}px`;
+          origMask.style.top = `${editObj.origYPct * viewport.height + 1}px`;
+          origMask.style.width = `${Math.max(2, origW - insetLeft - insetRight)}px`;
+          origMask.style.height = `${Math.max(3, editObj.hPct * viewport.height - 2)}px`;
           layer.appendChild(origMask);
         });
 
+        // 3. Inline input (saat belum dirty: transparan & tidak menutup garis)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -584,10 +591,10 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
           if (editObj) {
             const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
-            const boxH = Math.max(14, editObj.hPct * viewport.height);
+            const boxH = Math.max(13, editObj.hPct * viewport.height);
             const origW = editObj.wPct * viewport.width;
-            const boxW = Math.max(16, origW);
-            const curLeftPx = editObj.xPct * viewport.width;
+            const boxW = Math.max(14, origW - 2);
+            const curLeftPx = editObj.xPct * viewport.width + 1;
             const curTopPx = editObj.yPct * viewport.height;
 
             const wrap = document.createElement("div");
@@ -595,7 +602,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             wrap.style.top = `${curTopPx}px`;
             wrap.style.width = `${boxW}px`;
             wrap.style.height = `${boxH}px`;
-            wrap.className = "group absolute z-20";
+            wrap.className = "group absolute z-20 box-border";
 
             const grip = document.createElement("span");
             grip.title = "Tahan untuk geser posisi";
@@ -609,9 +616,9 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             input.dataset.runId = runId;
             const pxFont = Math.max(8, editObj.fontSizePt * zoom);
             input.style.fontSize = `${pxFont}px`;
-            input.className = `w-full h-full ${
+            input.className = `box-border w-full h-full ${
               isDirty ? "bg-white text-slate-950" : "bg-transparent text-transparent caret-indigo-600"
-            } font-medium p-0 m-0 border-0 ring-1 ring-indigo-400/50 leading-none focus:outline-none ${
+            } font-medium px-0.5 m-0 border-0 outline outline-1 outline-indigo-400/50 -outline-offset-1 leading-none focus:outline-indigo-500 ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
@@ -792,9 +799,9 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         ctx.fillStyle = "#ffffff";
         for (const m of erasersByPage[pageIndex] || []) {
           ctx.fillRect(
-            m.xPct * tempCanvas.width + 1,
+            m.xPct * tempCanvas.width + 1.5,
             m.yPct * tempCanvas.height + 1,
-            Math.max(2, m.wPct * tempCanvas.width - 2),
+            Math.max(2, m.wPct * tempCanvas.width - 4),
             Math.max(2, m.hPct * tempCanvas.height - 2)
           );
         }
@@ -805,19 +812,21 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
           const clean = e.newText.trim();
           const origW = e.wPct * tempCanvas.width;
-          const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
+          const insetLeft = 1.5 * scale;
+          const insetRight = 2.5 * scale;
+          const mh = Math.max(6, e.hPct * tempCanvas.height - 2 * scale);
 
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(
-            e.origXPct * tempCanvas.width + 0.5,
-            e.origYPct * tempCanvas.height + 0.5,
-            Math.max(6, origW - 1),
+            e.origXPct * tempCanvas.width + insetLeft,
+            e.origYPct * tempCanvas.height + scale,
+            Math.max(4, origW - insetLeft - insetRight),
             mh
           );
 
-          const mx = e.xPct * tempCanvas.width + 0.5;
-          const my = e.yPct * tempCanvas.height + 0.5;
-          const mw = Math.max(6, origW - 1);
+          const mx = e.xPct * tempCanvas.width + insetLeft;
+          const my = e.yPct * tempCanvas.height + scale;
+          const mw = Math.max(4, origW - insetLeft - insetRight);
           ctx.fillRect(mx, my, mw, mh);
 
           if (clean) {
@@ -882,9 +891,9 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
       for (const m of erasersByPage[origIdx] || []) {
         page.drawRectangle({
-          x: m.xPct * width + 1,
+          x: m.xPct * width + 1.5,
           y: height - (m.yPct + m.hPct) * height + 1,
-          width: Math.max(2, m.wPct * width - 2),
+          width: Math.max(2, m.wPct * width - 4),
           height: Math.max(2, m.hPct * height - 2),
           color: rgb(1, 1, 1)
         });
@@ -895,19 +904,21 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (e.newText === e.originalText && !e.moved) continue;
 
         const origW = e.wPct * width;
-        const boxH = Math.max(6, e.hPct * height - 2);
-        const boxW = Math.max(6, origW - 1);
+        const insetLeft = 1.5;
+        const insetRight = 2.5;
+        const boxH = Math.max(4, e.hPct * height - 2);
+        const boxW = Math.max(4, origW - insetLeft - insetRight);
 
         page.drawRectangle({
-          x: e.origXPct * width + 0.5,
-          y: height - (e.origYPct + e.hPct) * height + 0.5,
+          x: e.origXPct * width + insetLeft,
+          y: height - (e.origYPct + e.hPct) * height + 1,
           width: boxW,
           height: boxH,
           color: rgb(1, 1, 1)
         });
 
-        const boxX = e.xPct * width + 0.5;
-        const boxY = height - (e.yPct + e.hPct) * height + 0.5;
+        const boxX = e.xPct * width + insetLeft;
+        const boxY = height - (e.yPct + e.hPct) * height + 1;
         page.drawRectangle({
           x: boxX,
           y: boxY,
