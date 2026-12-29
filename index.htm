@@ -3,8 +3,48 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
   <title>PDF & Draft Editor</title>
   <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .pill-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border-radius: 9999px;
+      padding: 6px 14px;
+      font-size: 12px;
+      font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      flex: 0 0 auto;
+      transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .pill-select {
+      border-radius: 9999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      line-height: 1.2;
+      white-space: nowrap;
+      flex: 0 0 auto;
+    }
+    .html-toolbar-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .html-layout-handle {
+      display: none;
+    }
+    @media print {
+      .html-layout-handle {
+        display: none !important;
+      }
+    }
+  </style>
 </head>
 <body class="bg-slate-900 text-slate-100 min-h-screen p-4 md:p-6">
   <div class="max-w-6xl mx-auto space-y-5">
@@ -22,11 +62,11 @@
     <div id="dropZone" class="border-2 border-dashed border-slate-700 rounded-xl p-5 bg-slate-950/60 text-center space-y-3">
       <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
       <p class="text-sm text-slate-300">Drop file PDF di sini atau pilih manual</p>
-      <div class="flex items-center justify-center gap-2">
-        <button id="pickBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium">
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button id="pickBtn" type="button" class="pill-btn bg-indigo-600 hover:bg-indigo-500 text-white">
           Pilih PDF
         </button>
-        <button id="clearBtn" type="button" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">
+        <button id="clearBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
           Bersihkan
         </button>
       </div>
@@ -38,13 +78,13 @@
 
     <!-- Tabs -->
     <div class="flex flex-wrap gap-2">
-      <button type="button" data-tab="organize" class="tab-btn px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">
+      <button type="button" data-tab="organize" class="tab-btn pill-btn bg-indigo-600 text-white ring-2 ring-indigo-300/60">
         Merge / Split / Rotate
       </button>
-      <button type="button" data-tab="edit" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
+      <button type="button" data-tab="edit" class="tab-btn pill-btn bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700">
         Edit PDF (Overlay/Flat)
       </button>
-      <button type="button" data-tab="html" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
+      <button type="button" data-tab="html" class="tab-btn pill-btn bg-slate-800 text-slate-300 hover:bg-slate-700 border border-slate-700">
         HTML Editable (Draft)
       </button>
     </div>
@@ -52,61 +92,61 @@
     <!-- Panel Organize -->
     <section id="panel-organize" class="tool-panel bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4">
       <div class="flex flex-wrap items-center gap-2">
-        <button id="runMerge" type="button" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">
+        <button id="runMerge" type="button" class="pill-btn bg-indigo-600 hover:bg-indigo-500 text-white">
           Merge PDF
         </button>
-        <input id="pageRanges" type="text" placeholder="Halaman split, misal: 1,3-5" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs w-48" />
-        <button id="runSplit" type="button" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium">
+        <input id="pageRanges" type="text" placeholder="Halaman split, misal: 1,3-5" class="pill-select bg-slate-900 border border-slate-700 text-slate-100 w-48" />
+        <button id="runSplit" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-white border border-slate-700">
           Split / Extract
         </button>
-        <select id="rotateAngle" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs">
+        <select id="rotateAngle" class="pill-select bg-slate-900 border border-slate-700 text-slate-100">
           <option value="90">90°</option>
           <option value="180">180°</option>
           <option value="270">270°</option>
         </select>
-        <button id="runRotate" type="button" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium">
+        <button id="runRotate" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-white border border-slate-700">
           Rotate
         </button>
       </div>
 
       <div class="flex items-center gap-2 text-xs">
-        <button id="previewZoomOut" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">-</button>
+        <button id="previewZoomOut" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">-</button>
         <span id="previewZoomLabel" class="text-slate-300">100%</span>
-        <button id="previewZoomIn" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">+</button>
+        <button id="previewZoomIn" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200">+</button>
       </div>
       <div id="previewGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
     </section>
 
     <!-- Panel Edit PDF -->
     <section id="panel-edit" class="tool-panel hidden bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4">
-      <div class="flex flex-wrap items-center gap-3 text-xs">
-        <select id="editToolMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+      <div class="flex flex-wrap items-center gap-2.5 text-xs text-slate-200">
+        <select id="editToolMode" class="pill-select bg-slate-900 border border-slate-700 text-slate-100">
           <option value="text">Mode: Edit Teks</option>
           <option value="erase">Mode: Eraser</option>
         </select>
-        <select id="editZoom" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+        <select id="editZoom" class="pill-select bg-slate-900 border border-slate-700 text-slate-100">
           <option value="1.15">Zoom 115%</option>
           <option value="1.35" selected>Zoom 135%</option>
           <option value="1.6">Zoom 160%</option>
         </select>
-        <button id="toggleTextBoxesBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">
+        <button id="toggleTextBoxesBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
           Sorot Area Teks: ON
         </button>
-        <label class="flex items-center gap-1.5">
+        <label class="flex items-center gap-1.5 text-slate-300">
           <span>Eraser W:</span>
           <input id="eraserW" type="range" min="30" max="260" value="110" />
           <span id="eraserWVal">110px</span>
         </label>
-        <label class="flex items-center gap-1.5">
+        <label class="flex items-center gap-1.5 text-slate-300">
           <span>H:</span>
           <input id="eraserH" type="range" min="12" max="100" value="22" />
           <span id="eraserHVal">22px</span>
         </label>
-        <select id="eraseExportMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+        <select id="eraseExportMode" class="pill-select bg-slate-900 border border-slate-700 text-slate-100">
           <option value="flatten">Export: Flatten Gambar</option>
           <option value="overlay">Export: Overlay Vector</option>
         </select>
-        <button id="runEraseDownload" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">
+        <button id="runEraseDownload" type="button" class="pill-btn bg-emerald-600 hover:bg-emerald-500 text-white">
           Download Hasil Edit
         </button>
       </div>
@@ -117,32 +157,52 @@
     <section id="panel-html" class="tool-panel hidden space-y-3 bg-slate-950 border border-slate-800 rounded-xl p-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="text-sm font-medium text-slate-200">Mode HTML Editable (Draft Angka)</div>
-        <div class="flex flex-wrap items-center gap-2">
-          <button id="pdfToHtmlBtn" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">
+        <div class="html-toolbar-wrap">
+          <button id="pdfToHtmlBtn" type="button" class="pill-btn bg-indigo-600 hover:bg-indigo-500 text-white">
             PDF → HTML Editable
           </button>
-          <button id="editHtmlLayoutBtn" type="button" class="px-3 py-1.5 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-medium">
+          <button id="editHtmlLayoutBtn" type="button" class="pill-btn bg-amber-600/90 hover:bg-amber-500 text-white">
             Geser & Resize: OFF
           </button>
-
-          <select id="htmlCoverMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700 text-slate-200 text-xs">
+          <select id="htmlCoverMode" class="pill-select bg-slate-900 border border-slate-700 text-slate-200">
             <option value="auto" selected>Cover: Auto Fleksibel</option>
             <option value="wide">Cover: Lebar (Anti-Ghost)</option>
             <option value="slim">Cover: Tipis (Jaga Garis)</option>
           </select>
-          <button id="toggleHtmlCoverBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">
+          <button id="toggleHtmlCoverBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
             Cover: ON
           </button>
-          <button id="resetHtmlPageBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">
+          <button id="resetHtmlPageBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
             Reset Teks
           </button>
-          <button id="addHtmlRowBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">
+          <button id="addHtmlRowBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700">
             + Baris
           </button>
-          <button id="printHtmlBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium">
+          <button id="printHtmlBtn" type="button" class="pill-btn bg-emerald-600 hover:bg-emerald-500 text-white">
             Print / Save PDF
           </button>
         </div>
+      </div>
+
+      <!-- Baris kontrol panjang/geser cover terpilih -->
+      <div id="htmlSelectedBar" class="hidden flex-wrap items-center gap-3 bg-slate-900/90 border border-slate-800 rounded-xl px-3 py-2 text-xs text-slate-200">
+        <span class="font-medium text-amber-300">Cover Terpilih:</span>
+        <label class="flex items-center gap-1.5">
+          <span>Panjang (W):</span>
+          <input id="selCoverW" type="range" min="18" max="420" value="80" />
+          <span id="selCoverWVal" class="w-11 text-right">80px</span>
+        </label>
+        <label class="flex items-center gap-1.5">
+          <span>Tinggi (H):</span>
+          <input id="selCoverH" type="range" min="12" max="120" value="20" />
+          <span id="selCoverHVal" class="w-11 text-right">20px</span>
+        </label>
+        <button id="selAlignBtn" type="button" class="pill-btn bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 py-1 px-3">
+          Rata: Kanan
+        </button>
+        <button id="selDeleteBtn" type="button" class="pill-btn bg-rose-900/70 hover:bg-rose-800 text-rose-100 border border-rose-700 py-1 px-3">
+          Hapus Cover
+        </button>
       </div>
 
       <div id="htmlDocContainer" class="bg-white text-slate-900 rounded-lg p-6 overflow-x-auto">
