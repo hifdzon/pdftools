@@ -25,10 +25,19 @@ const eraserHVal = document.getElementById("eraserHVal");
 const eraseExportModeEl = document.getElementById("eraseExportMode");
 const runEraseDownloadBtn = document.getElementById("runEraseDownload");
 
+const pdfToHtmlBtn = document.getElementById("pdfToHtmlBtn");
+const htmlCoverModeEl = document.getElementById("htmlCoverMode");
+const toggleHtmlCoverBtn = document.getElementById("toggleHtmlCoverBtn");
+const resetHtmlPageBtn = document.getElementById("resetHtmlPageBtn");
+const addHtmlRowBtn = document.getElementById("addHtmlRowBtn");
+const printHtmlBtn = document.getElementById("printHtmlBtn");
+const htmlDocContainer = document.getElementById("htmlDocContainer");
+
 let selectedFiles = [];
 let libsReady = false;
 let previewScale = 1.0;
 let highlightTextBoxes = true;
+let htmlCoverVisible = true;
 
 let erasePdfProxy = null;
 let deletedPages = new Set();
@@ -178,6 +187,9 @@ clearBtn.addEventListener("click", () => {
   fileList.innerHTML = "";
   previewGrid.innerHTML = "";
   if (allPagesGrid) allPagesGrid.innerHTML = "";
+  if (htmlDocContainer) {
+    htmlDocContainer.innerHTML = '<p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>';
+  }
   statusBox.classList.add("hidden");
 });
 
@@ -396,7 +408,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Tanpa geser saat diklik, tanpa teks ganda, drag handle absolute)
+// Edit PDF
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -480,64 +492,16 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
       if (!textEditsByPage[pageIndex]) textEditsByPage[pageIndex] = {};
 
-      const attachDrag = (handleEl, editObj, boxW, boxH, onMoveVisual) => {
-        handleEl.addEventListener("pointerdown", (ev) => {
-          if (deletedPages.has(pageIndex)) return;
-          ev.stopPropagation();
-          ev.preventDefault();
-
-          const rect = layer.getBoundingClientRect();
-          const startX = ev.clientX;
-          const startY = ev.clientY;
-          const origLeftPx = editObj.xPct * rect.width;
-          const origTopPx = editObj.yPct * rect.height;
-
-          let curLeftPx = origLeftPx;
-          let curTopPx = origTopPx;
-
-          const onMove = (moveEv) => {
-            const dx = moveEv.clientX - startX;
-            const dy = moveEv.clientY - startY;
-            curLeftPx = Math.max(0, Math.min(rect.width - boxW, origLeftPx + dx));
-            curTopPx = Math.max(0, Math.min(rect.height - boxH, origTopPx + dy));
-            onMoveVisual(curLeftPx, curTopPx);
-          };
-
-          const onUp = () => {
-            window.removeEventListener("pointermove", onMove);
-            window.removeEventListener("pointerup", onUp);
-
-            const dxPct = (curLeftPx - origLeftPx) / rect.width;
-            const dyPct = (curTopPx - origTopPx) / rect.height;
-
-            editObj.moved = true;
-            editObj.xPct = curLeftPx / rect.width;
-            editObj.yPct = curTopPx / rect.height;
-
-            if (typeof editObj.baseLeftPt === "number") editObj.baseLeftPt += dxPct * baseViewport.width;
-            if (typeof editObj.baseRightPt === "number") editObj.baseRightPt += dxPct * baseViewport.width;
-            if (typeof editObj.baseBaselinePt === "number") editObj.baseBaselinePt -= dyPct * baseViewport.height;
-            redrawLayer();
-          };
-
-          window.addEventListener("pointermove", onMove);
-          window.addEventListener("pointerup", onUp);
-        });
-      };
-
       const redrawLayer = () => {
         layer.innerHTML = "";
-
-        // 1. Eraser manual
         (erasersByPage[pageIndex] || []).forEach((m) => {
           const box = document.createElement("button");
           box.type = "button";
-          box.title = "Klik untuk hapus eraser";
-          box.className = "absolute z-10 bg-white/95 border border-rose-400/70 hover:border-rose-600";
-          box.style.left = `${m.xPct * 100}%`;
-          box.style.top = `${m.yPct * 100}%`;
-          box.style.width = `${m.wPct * 100}%`;
-          box.style.height = `${m.hPct * 100}%`;
+          box.className = "absolute z-10 bg-white/95 border border-rose-400/70";
+          box.style.left = `calc(${m.xPct * 100}% + 1.5px)`;
+          box.style.top = `calc(${m.yPct * 100}% + 1px)`;
+          box.style.width = `max(2px, calc(${m.wPct * 100}% - 4px))`;
+          box.style.height = `max(2px, calc(${m.hPct * 100}% - 2px))`;
           box.addEventListener("click", (ev) => {
             ev.stopPropagation();
             erasersByPage[pageIndex] = (erasersByPage[pageIndex] || []).filter((x) => x.id !== m.id);
@@ -546,21 +510,6 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih di posisi ASLI hanya jika benar-benar diedit atau digeser
-        Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
-          const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
-          if (!isDirty) return;
-          const origW = editObj.wPct * viewport.width;
-          const origMask = document.createElement("div");
-          origMask.className = "absolute z-10 bg-white pointer-events-none";
-          origMask.style.left = `${editObj.origXPct * viewport.width + 0.5}px`;
-          origMask.style.top = `${editObj.origYPct * viewport.height + 0.5}px`;
-          origMask.style.width = `${Math.max(4, origW - 1)}px`;
-          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 1)}px`;
-          layer.appendChild(origMask);
-        });
-
-        // 3. Inline input (posisi tetap sama persis dengan teks asli saat belum di-edit)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -568,133 +517,43 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const origWidthPx = Math.max(12, (item.width || item.str.length * fontHeight * 0.5) * zoom);
           const leftPx = tx[4];
           const topPx = tx[5] - fontHeight;
-
-          const baseTx = window.pdfjsLib.Util.transform(baseViewport.transform, item.transform);
-          const baseFontPt = Math.max(6.5, Math.hypot(baseTx[2], baseTx[3]));
-          const origWidthPt = Math.max(6, item.width || item.str.length * baseFontPt * 0.5);
-          const baseLeftPt = baseTx[4];
-          const baseRightPt = baseLeftPt + origWidthPt;
-          const baseBaselinePt = baseViewport.height - baseTx[5];
-
           const runId = `${idx}-${item.str.slice(0, 12)}`;
           const editObj = textEditsByPage[pageIndex][runId];
 
           if (editObj) {
-            const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
-            const boxH = Math.max(14, editObj.hPct * viewport.height);
-            const origW = editObj.wPct * viewport.width;
-            const boxW = Math.max(16, origW);
-            const curLeftPx = editObj.xPct * viewport.width;
-            const curTopPx = editObj.yPct * viewport.height;
-
-            const wrap = document.createElement("div");
-            wrap.style.left = `${curLeftPx}px`;
-            wrap.style.top = `${curTopPx}px`;
-            wrap.style.width = `${boxW}px`;
-            wrap.style.height = `${boxH}px`;
-            wrap.className = "group absolute z-20";
-
-            const grip = document.createElement("span");
-            grip.title = "Tahan untuk geser posisi";
-            grip.textContent = "⋮";
-            grip.className =
-              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 absolute -left-3 top-0 w-3 h-full flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
-
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
-            input.dataset.runId = runId;
-            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
-            input.style.fontSize = `${pxFont}px`;
-            input.className = `w-full h-full ${
-              isDirty ? "bg-white text-slate-950" : "bg-transparent text-transparent caret-indigo-600"
-            } font-medium p-0 m-0 border-0 ring-1 ring-indigo-400/50 leading-none focus:outline-none ${
-              editObj.isNumeric ? "text-right" : "text-left"
-            }`;
-
-            input.addEventListener("pointerdown", (ev) => {
-              ev.stopPropagation();
-              if (ev.altKey) {
-                attachDrag(grip, editObj, boxW, boxH, (l, t) => {
-                  editObj.moved = true;
-                  wrap.style.left = `${l}px`;
-                  wrap.style.top = `${t}px`;
-                });
-              }
-            });
-            input.addEventListener("click", (ev) => ev.stopPropagation());
+            input.style.left = `${leftPx}px`;
+            input.style.top = `${topPx}px`;
+            input.style.width = `${Math.max(18, origWidthPx)}px`;
+            input.style.height = `${Math.max(14, fontHeight)}px`;
+            input.style.fontSize = `${Math.max(8, editObj.fontSizePt * zoom)}px`;
+            input.className = "absolute z-20 bg-white text-slate-950 px-0.5 ring-1 ring-indigo-500";
             input.addEventListener("input", () => {
               editObj.newText = input.value;
-              editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(input.value.trim());
-              input.classList.toggle("text-right", editObj.isNumeric);
-              input.classList.toggle("text-left", !editObj.isNumeric);
-              const dirtyNow = editObj.newText !== editObj.originalText || editObj.moved;
-              input.classList.toggle("bg-white", dirtyNow);
-              input.classList.toggle("text-slate-950", dirtyNow);
-              input.classList.toggle("bg-transparent", !dirtyNow);
-              input.classList.toggle("text-transparent", !dirtyNow);
             });
-            input.addEventListener("keydown", (ev) => {
-              if (ev.key === "Escape") {
-                delete textEditsByPage[pageIndex][runId];
-                redrawLayer();
-              }
-            });
-
-            attachDrag(grip, editObj, boxW, boxH, (l, t) => {
-              editObj.moved = true;
-              wrap.style.left = `${l}px`;
-              wrap.style.top = `${t}px`;
-            });
-
-            wrap.append(grip, input);
-            layer.appendChild(wrap);
+            layer.appendChild(input);
           } else {
             const btn = document.createElement("button");
             btn.type = "button";
-            btn.title = item.str;
             btn.style.left = `${(leftPx / viewport.width) * 100}%`;
             btn.style.top = `${(topPx / viewport.height) * 100}%`;
             btn.style.width = `${(origWidthPx / viewport.width) * 100}%`;
             btn.style.height = `${Math.max(14, fontHeight)}px`;
             btn.className = highlightTextBoxes
-              ? "absolute z-10 bg-transparent hover:bg-indigo-500/15 cursor-text p-0 m-0 border-0"
-              : "absolute z-10 bg-transparent cursor-text p-0 m-0 border-0";
-
-            btn.addEventListener("pointerdown", (ev) => {
-              if (deletedPages.has(pageIndex) || editToolModeEl?.value === "erase") return;
-              ev.stopPropagation();
-            });
-
+              ? "absolute z-10 bg-transparent hover:bg-indigo-500/15 cursor-text"
+              : "absolute z-10 bg-transparent cursor-text";
             btn.addEventListener("click", (ev) => {
               if (deletedPages.has(pageIndex) || editToolModeEl?.value === "erase") return;
               ev.stopPropagation();
-              const xPct = leftPx / viewport.width;
-              const yPct = topPx / viewport.height;
+              const baseTx = window.pdfjsLib.Util.transform(baseViewport.transform, item.transform);
               textEditsByPage[pageIndex][runId] = {
-                id: runId,
                 originalText: item.str,
                 newText: item.str,
-                moved: false,
-                origXPct: xPct,
-                origYPct: yPct,
-                xPct,
-                yPct,
-                wPct: origWidthPx / viewport.width,
-                hPct: Math.max(0.015, fontHeight / viewport.height),
-                baseLeftPt,
-                baseRightPt,
-                baseBaselinePt,
-                fontSizePt: baseFontPt,
-                isNumeric: /^[\d.,$+\-\s]+$/.test(item.str.trim())
+                fontSizePt: Math.max(6.5, Math.hypot(baseTx[2], baseTx[3]))
               };
               redrawLayer();
-              const target = layer.querySelector(`input[data-run-id="${CSS.escape(runId)}"]`);
-              if (target) {
-                target.focus();
-                const len = target.value.length;
-                target.setSelectionRange(len, len);
-              }
             });
             layer.appendChild(btn);
           }
@@ -702,22 +561,17 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       };
 
       layer.addEventListener("click", (ev) => {
-        if (deletedPages.has(pageIndex) || ev.target !== layer) return;
-        if (editToolModeEl?.value !== "erase") return;
-
+        if (deletedPages.has(pageIndex) || ev.target !== layer || editToolModeEl?.value !== "erase") return;
         const rect = layer.getBoundingClientRect();
-        const wPx = Number(eraserWEl?.value) || 110;
-        const hPx = Number(eraserHEl?.value) || 22;
-        const wPct = Math.min(0.95, wPx / rect.width);
-        const hPct = Math.min(0.95, hPx / rect.height);
-        const centerX = (ev.clientX - rect.left) / rect.width;
-        const centerY = (ev.clientY - rect.top) / rect.height;
-
+        const wPct = Math.min(0.95, (Number(eraserWEl?.value) || 110) / rect.width);
+        const hPct = Math.min(0.95, (Number(eraserHEl?.value) || 22) / rect.height);
+        const cx = (ev.clientX - rect.left) / rect.width;
+        const cy = (ev.clientY - rect.top) / rect.height;
         if (!erasersByPage[pageIndex]) erasersByPage[pageIndex] = [];
         erasersByPage[pageIndex].push({
           id: `${Date.now()}-${Math.random()}`,
-          xPct: Math.max(0, Math.min(1 - wPct, centerX - wPct / 2)),
-          yPct: Math.max(0, Math.min(1 - hPct, centerY - hPct / 2)),
+          xPct: Math.max(0, Math.min(1 - wPct, cx - wPct / 2)),
+          yPct: Math.max(0, Math.min(1 - hPct, cy - hPct / 2)),
           wPct,
           hPct
         });
@@ -753,193 +607,422 @@ async function renderAllPagesEditor(file, keepEdits = false) {
   }
 }
 
-function sanitizePdfText(str) {
-  return String(str || "").replace(/[^\x20-\x7E\u00A0-\u00FF]/g, " ");
-}
-
 runEraseDownloadBtn?.addEventListener("click", () =>
   withBusy(runEraseDownloadBtn, async () => {
     if (!selectedFiles[0] || !erasePdfProxy) {
       setStatus("Upload file PDF terlebih dahulu.", "error");
       return;
     }
-
-    const mode = eraseExportModeEl?.value || "flatten";
     const baseName = selectedFiles[0].name.replace(/\.pdf$/i, "");
-
-    if (mode === "flatten") {
-      setStatus("Merender hasil edit secara permanen...", "info");
-      const { PDFDocument } = window.PDFLib;
-      const outDoc = await PDFDocument.create();
-
-      for (let p = 1; p <= erasePdfProxy.numPages; p++) {
-        const pageIndex = p - 1;
-        if (deletedPages.has(pageIndex)) continue;
-
-        const page = await erasePdfProxy.getPage(p);
-        const scale = 2.0;
-        const viewport = page.getViewport({ scale });
-        const origViewport = page.getViewport({ scale: 1 });
-        const tempCanvas = document.createElement("canvas");
-        tempCanvas.width = viewport.width;
-        tempCanvas.height = viewport.height;
-        const ctx = tempCanvas.getContext("2d");
-        await page.render({ canvasContext: ctx, viewport }).promise;
-
-        ctx.fillStyle = "#ffffff";
-        for (const m of erasersByPage[pageIndex] || []) {
-          ctx.fillRect(
-            m.xPct * tempCanvas.width + 1,
-            m.yPct * tempCanvas.height + 1,
-            Math.max(2, m.wPct * tempCanvas.width - 2),
-            Math.max(2, m.hPct * tempCanvas.height - 2)
-          );
-        }
-
-        const edits = Object.values(textEditsByPage[pageIndex] || {});
-        for (const e of edits) {
-          if (e.newText === e.originalText && !e.moved) continue;
-
-          const clean = e.newText.trim();
-          const origW = e.wPct * tempCanvas.width;
-          const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
-
-          ctx.fillStyle = "#ffffff";
-          ctx.fillRect(
-            e.origXPct * tempCanvas.width + 0.5,
-            e.origYPct * tempCanvas.height + 0.5,
-            Math.max(6, origW - 1),
-            mh
-          );
-
-          const mx = e.xPct * tempCanvas.width + 0.5;
-          const my = e.yPct * tempCanvas.height + 0.5;
-          const mw = Math.max(6, origW - 1);
-          ctx.fillRect(mx, my, mw, mh);
-
-          if (clean) {
-            let px = Math.max(9, e.fontSizePt * scale);
-            ctx.font = `${px}px Helvetica, Arial, sans-serif`;
-            const measuredW = ctx.measureText(clean).width;
-            const maxAllowedW = Math.max(10, mw - 2);
-            if (measuredW > maxAllowedW) {
-              px = Math.max(7, px * (maxAllowedW / measuredW));
-              ctx.font = `${px}px Helvetica, Arial, sans-serif`;
-            }
-
-            ctx.fillStyle = "#0f172a";
-            ctx.textBaseline = "alphabetic";
-            const baselineY = (origViewport.height - e.baseBaselinePt) * scale;
-
-            if (e.isNumeric) {
-              ctx.textAlign = "right";
-              ctx.fillText(clean, mx + mw - 1, baselineY);
-            } else {
-              ctx.textAlign = "left";
-              ctx.fillText(clean, mx + 1.5, baselineY);
-            }
-          }
-        }
-
-        const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.94);
-        const jpgBytes = Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0));
-        const embedded = await outDoc.embedJpg(jpgBytes);
-        const outPage = outDoc.addPage([origViewport.width, origViewport.height]);
-        outPage.drawImage(embedded, { x: 0, y: 0, width: origViewport.width, height: origViewport.height });
-      }
-
-      if (!outDoc.getPageCount()) {
-        setStatus("Semua halaman ditandai hapus—tidak ada halaman tersisa.", "error");
-        return;
-      }
-
-      downloadBytes(await outDoc.save(), `${baseName}-edited-flat.pdf`);
-      setStatus("Selesai! PDF hasil edit permanen terunduh.", "success");
-      return;
-    }
-
-    setStatus("Menerapkan edit teks & eraser ke PDF...", "info");
-    const { PDFDocument, StandardFonts, rgb } = window.PDFLib;
-    const srcDoc = await PDFDocument.load(await selectedFiles[0].arrayBuffer());
-    const keepIndices = srcDoc.getPageIndices().filter((idx) => !deletedPages.has(idx));
-
-    if (!keepIndices.length) {
-      setStatus("Semua halaman ditandai hapus—tidak ada halaman tersisa.", "error");
-      return;
-    }
-
+    const { PDFDocument } = window.PDFLib;
     const outDoc = await PDFDocument.create();
-    const font = await outDoc.embedFont(StandardFonts.Helvetica);
-    const copied = await outDoc.copyPages(srcDoc, keepIndices);
-    copied.forEach((p) => outDoc.addPage(p));
 
-    keepIndices.forEach((origIdx, newIdx) => {
-      const page = outDoc.getPage(newIdx);
-      const { width, height } = page.getSize();
+    for (let p = 1; p <= erasePdfProxy.numPages; p++) {
+      const pageIndex = p - 1;
+      if (deletedPages.has(pageIndex)) continue;
+      const page = await erasePdfProxy.getPage(p);
+      const scale = 2.0;
+      const viewport = page.getViewport({ scale });
+      const origViewport = page.getViewport({ scale: 1 });
+      const tempCanvas = document.createElement("canvas");
+      tempCanvas.width = viewport.width;
+      tempCanvas.height = viewport.height;
+      const ctx = tempCanvas.getContext("2d");
+      await page.render({ canvasContext: ctx, viewport }).promise;
 
-      for (const m of erasersByPage[origIdx] || []) {
-        page.drawRectangle({
-          x: m.xPct * width + 1,
-          y: height - (m.yPct + m.hPct) * height + 1,
-          width: Math.max(2, m.wPct * width - 2),
-          height: Math.max(2, m.hPct * height - 2),
-          color: rgb(1, 1, 1)
-        });
+      ctx.fillStyle = "#ffffff";
+      for (const m of erasersByPage[pageIndex] || []) {
+        ctx.fillRect(m.xPct * tempCanvas.width, m.yPct * tempCanvas.height, m.wPct * tempCanvas.width, m.hPct * tempCanvas.height);
       }
 
-      const edits = Object.values(textEditsByPage[origIdx] || {});
-      for (const e of edits) {
-        if (e.newText === e.originalText && !e.moved) continue;
-
-        const origW = e.wPct * width;
-        const boxH = Math.max(6, e.hPct * height - 2);
-        const boxW = Math.max(6, origW - 1);
-
-        page.drawRectangle({
-          x: e.origXPct * width + 0.5,
-          y: height - (e.origYPct + e.hPct) * height + 0.5,
-          width: boxW,
-          height: boxH,
-          color: rgb(1, 1, 1)
-        });
-
-        const boxX = e.xPct * width + 0.5;
-        const boxY = height - (e.yPct + e.hPct) * height + 0.5;
-        page.drawRectangle({
-          x: boxX,
-          y: boxY,
-          width: boxW,
-          height: boxH,
-          color: rgb(1, 1, 1)
-        });
-
-        const clean = sanitizePdfText(e.newText).trim();
-        if (clean) {
-          let size = Math.max(6.5, Math.min(48, Number(e.fontSizePt) || 9.5));
-          let textW = font.widthOfTextAtSize(clean, size);
-          const maxAllowedW = Math.max(8, boxW - 2);
-          if (textW > maxAllowedW) {
-            size = Math.max(6, size * (maxAllowedW / textW));
-            textW = font.widthOfTextAtSize(clean, size);
-          }
-
-          const drawX = e.isNumeric ? boxX + boxW - 1 - textW : boxX + 1.5;
-          const drawY = typeof e.baseBaselinePt === "number" ? e.baseBaselinePt : boxY + 1;
-
-          page.drawText(clean, {
-            x: Math.max(boxX, drawX),
-            y: drawY,
-            size,
-            font,
-            color: rgb(0.08, 0.1, 0.14)
-          });
-        }
-      }
-    });
+      const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.94);
+      const jpgBytes = Uint8Array.from(atob(dataUrl.split(",")[1]), (c) => c.charCodeAt(0));
+      const embedded = await outDoc.embedJpg(jpgBytes);
+      const outPage = outDoc.addPage([origViewport.width, origViewport.height]);
+      outPage.drawImage(embedded, { x: 0, y: 0, width: origViewport.width, height: origViewport.height });
+    }
 
     downloadBytes(await outDoc.save(), `${baseName}-edited.pdf`);
     setStatus("Selesai! PDF hasil edit terunduh.", "success");
   })
 );
+
+// HTML Editable (Merged Cell BBox + Column Clamped Cover + Anti-Ghost)
+function parseNum(val) {
+  const n = Number(String(val || "").replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fmtNum(n, decimals = 2) {
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
+
+function detectColumnBounds(items, viewport, scale) {
+  const headers = [];
+  items.forEach((it) => {
+    const s = (it.str || "").trim().toUpperCase();
+    if (!s) return;
+    const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
+    const left = tx[4];
+    const width = Math.max(12, (it.width || s.length * 6) * scale);
+    if (
+      s.includes("QTY") ||
+      s.includes("UNIT") ||
+      s.includes("PRICE") ||
+      s.includes("AMOUNT") ||
+      s.includes("PROD") ||
+      s.includes("DESCRIPTION") ||
+      s.includes("PO") ||
+      s.includes("DO")
+    ) {
+      headers.push({ s, left, right: left + width });
+    }
+  });
+
+  const findCol = (key) => headers.find((h) => h.s.includes(key));
+  const qtyH = findCol("QTY");
+  const priceH = findCol("PRICE") || findCol("UNIT");
+  const amtH = findCol("AMOUNT");
+
+  const bounds = {};
+  if (qtyH) {
+    bounds.qty = {
+      minX: qtyH.left - 34,
+      maxX: priceH ? priceH.left - 6 : qtyH.right + 12
+    };
+  }
+  if (priceH) {
+    bounds.price = {
+      minX: qtyH ? qtyH.right + 4 : priceH.left - 24,
+      maxX: amtH ? amtH.left - 6 : priceH.right + 14
+    };
+  }
+  if (amtH) {
+    bounds.amount = {
+      minX: priceH ? priceH.right + 4 : amtH.left - 42,
+      maxX: Math.min(viewport.width - 4, amtH.right + 18)
+    };
+  }
+  return bounds;
+}
+
+function mergeNearbyTextItems(items, viewport, scale) {
+  const mapped = items
+    .filter((it) => it.str && it.str.trim())
+    .map((it) => {
+      const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
+      const fontSize = Math.max(8, Math.hypot(tx[2], tx[3]));
+      const left = tx[4];
+      const top = tx[5] - fontSize;
+      const width = Math.max(12, (it.width || it.str.length * fontSize * 0.5) * scale);
+      return {
+        str: it.str.trim(),
+        left,
+        top,
+        right: left + width,
+        height: Math.max(12, fontSize * 1.25),
+        fontSize
+      };
+    });
+
+  mapped.sort((a, b) => a.top - b.top || a.left - b.left);
+  const merged = [];
+
+  for (const cur of mapped) {
+    const prev = merged[merged.length - 1];
+    const sameLine = prev && Math.abs(prev.top - cur.top) <= 4.5;
+    const closeX = prev && cur.left - prev.right <= 8;
+    const bothNum = prev && /^[\d.,]+$/.test(prev.str) && /^[\d.,]+$/.test(cur.str);
+
+    if (sameLine && closeX && bothNum) {
+      prev.str = `${prev.str}${cur.str}`;
+      prev.right = Math.max(prev.right, cur.right);
+      prev.height = Math.max(prev.height, cur.height);
+    } else {
+      merged.push({ ...cur });
+    }
+  }
+  return merged;
+}
+
+function getCoverConfig(mode, isNum, role) {
+  if (mode === "wide") return { padX: isNum ? 6 : 2, padY: 1.5, expandLeft: isNum ? 14 : 6 };
+  if (mode === "slim") return { padX: isNum ? 3 : 1, padY: 1, expandLeft: isNum ? 6 : 2 };
+  const isAmount = role === "amount";
+  return { padX: isAmount ? 6 : isNum ? 5 : 1.5, padY: 1.5, expandLeft: isAmount ? 14 : isNum ? 10 : 4 };
+}
+
+function syncBoxAndMask(entry, mode) {
+  const { box, mask, pageWidth, origLeft, origTop, origWidth, origHeight, fontSize, isNum, role, initialText, colBound } = entry;
+  const cfg = getCoverConfig(mode, isNum, role);
+  const currentText = (box.textContent || "").trim();
+  const isDirty = currentText !== initialText.trim();
+
+  const measurer = syncBoxAndMask._canvas || (syncBoxAndMask._canvas = document.createElement("canvas"));
+  const mctx = measurer.getContext("2d");
+  mctx.font = `${fontSize}px Helvetica, Arial, sans-serif`;
+  const textPx = Math.max(origWidth, mctx.measureText(currentText || " ").width + 6);
+
+  const boxTop = origTop - cfg.padY;
+  const boxHeight = Math.max(12, origHeight + cfg.padY * 2);
+
+  if (isNum) {
+    const maxRight = colBound ? colBound.maxX - 2 : Math.min(pageWidth - 2.5, origLeft + origWidth);
+    const minLeft = colBound ? colBound.minX + 2 : 0;
+    const rightAnchor = Math.max(minLeft + 16, Math.min(maxRight, origLeft + origWidth));
+
+    const flexWidth = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
+    const clampedWidth = Math.min(rightAnchor - minLeft, flexWidth);
+
+    box.style.left = "auto";
+    box.style.right = `${Math.max(0, pageWidth - rightAnchor)}px`;
+    box.style.top = `${boxTop}px`;
+    box.style.width = `${clampedWidth}px`;
+    box.style.height = `${boxHeight}px`;
+
+    const maskRight = Math.max(0, pageWidth - (rightAnchor + 1));
+    const desiredMaskW = Math.max(origWidth + cfg.padX * 2, (isDirty ? textPx + cfg.expandLeft : origWidth + cfg.expandLeft));
+    const maskWidth = Math.min(rightAnchor - minLeft, desiredMaskW);
+
+    mask.style.left = "auto";
+    mask.style.right = `${maskRight}px`;
+    mask.style.top = `${boxTop}px`;
+    mask.style.width = `${maskWidth}px`;
+    mask.style.height = `${boxHeight}px`;
+  } else {
+    const flexWidth = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
+    const boxLeft = Math.max(0, origLeft - 1);
+
+    box.style.right = "auto";
+    box.style.left = `${boxLeft}px`;
+    box.style.top = `${boxTop}px`;
+    box.style.width = `${flexWidth}px`;
+    box.style.height = `${boxHeight}px`;
+
+    const maskLeft = Math.max(0, boxLeft - 1);
+    const maskWidth = isDirty
+      ? Math.max(origWidth + cfg.padX, flexWidth + cfg.expandLeft)
+      : Math.max(4, origWidth + cfg.padX);
+
+    mask.style.right = "auto";
+    mask.style.left = `${maskLeft}px`;
+    mask.style.top = `${boxTop}px`;
+    mask.style.width = `${maskWidth}px`;
+    mask.style.height = `${boxHeight}px`;
+  }
+
+  if (!htmlCoverVisible) {
+    mask.style.background = "transparent";
+    box.style.color = "transparent";
+  } else {
+    mask.style.background = "#ffffff";
+    box.style.color = "#0f172a";
+  }
+}
+
+function recalcTemplateTotals(pageEl) {
+  if (!pageEl || !pageEl._entries) return;
+  const entries = pageEl._entries;
+  const qtyItems = entries.filter((e) => e.role === "qty");
+  const priceItems = entries.filter((e) => e.role === "price");
+  const amtItems = entries.filter((e) => e.role === "amount");
+
+  qtyItems.forEach((qEntry) => {
+    const pEntry = priceItems.find((x) => Math.abs(x.origTop - qEntry.origTop) <= 6);
+    const aEntry = amtItems.find((x) => Math.abs(x.origTop - qEntry.origTop) <= 6);
+    if (pEntry && aEntry && document.activeElement !== aEntry.box) {
+      const qty = parseNum(qEntry.box.textContent);
+      const price = parseNum(pEntry.box.textContent);
+      if (qty > 0 && price > 0) {
+        aEntry.box.textContent = fmtNum(qty * price, 2);
+        syncBoxAndMask(aEntry, htmlCoverModeEl?.value || "auto");
+      }
+    }
+  });
+}
+
+pdfToHtmlBtn?.addEventListener("click", async () => {
+  if (!selectedFiles[0] || !window.pdfjsLib) {
+    setStatus("Upload PDF terlebih dahulu.", "error");
+    return;
+  }
+
+  setStatus("Membangun template HTML presisi...", "info");
+  const buf = await selectedFiles[0].arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+  const coverMode = htmlCoverModeEl?.value || "auto";
+
+  htmlDocContainer.innerHTML = "";
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const scale = 1.25;
+    const viewport = page.getViewport({ scale });
+    const textContent = await page.getTextContent();
+
+    const bgCanvas = document.createElement("canvas");
+    bgCanvas.width = viewport.width;
+    bgCanvas.height = viewport.height;
+    const bgCtx = bgCanvas.getContext("2d");
+    await page.render({ canvasContext: bgCtx, viewport }).promise;
+    const bgUrl = bgCanvas.toDataURL("image/jpeg", 0.94);
+
+    const pageWrap = document.createElement("div");
+    pageWrap.dataset.htmlPage = String(p);
+    pageWrap.className = "relative mx-auto mb-6 border border-slate-300 shadow bg-white overflow-hidden";
+    pageWrap.style.width = `${viewport.width}px`;
+    pageWrap.style.height = `${viewport.height}px`;
+
+    const bgImg = document.createElement("img");
+    bgImg.src = bgUrl;
+    bgImg.alt = `Halaman ${p}`;
+    bgImg.className = "block w-full h-full select-none pointer-events-none";
+    pageWrap.appendChild(bgImg);
+
+    const maskLayer = document.createElement("div");
+    maskLayer.className = "absolute inset-0 pointer-events-none";
+
+    const textLayer = document.createElement("div");
+    textLayer.className = "absolute inset-0";
+
+    const colBounds = detectColumnBounds(textContent.items, viewport, scale);
+    const mergedItems = mergeNearbyTextItems(textContent.items, viewport, scale);
+    const entries = [];
+
+    mergedItems.forEach((item) => {
+      const origWidth = Math.max(16, item.right - item.left);
+      const isNum = /^[\d.,]+$/.test(item.str);
+      let role = "text";
+      let colBound = null;
+
+      if (isNum) {
+        if (colBounds.amount && item.right >= colBounds.amount.minX && item.left <= colBounds.amount.maxX) {
+          role = "amount";
+          colBound = colBounds.amount;
+        } else if (colBounds.price && item.right >= colBounds.price.minX && item.left <= colBounds.price.maxX) {
+          role = "price";
+          colBound = colBounds.price;
+        } else if (colBounds.qty && item.right >= colBounds.qty.minX && item.left <= colBounds.qty.maxX) {
+          role = "qty";
+          colBound = colBounds.qty;
+        }
+      }
+
+      const mask = document.createElement("div");
+      mask.className = "absolute pointer-events-none";
+      maskLayer.appendChild(mask);
+
+      const box = document.createElement("div");
+      box.contentEditable = "true";
+      box.dataset.htmlText = "1";
+      box.textContent = item.str;
+      box.className =
+        "absolute text-slate-950 leading-none outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px] whitespace-nowrap";
+      box.style.fontSize = `${item.fontSize}px`;
+      box.style.fontFamily = "Helvetica, Arial, sans-serif";
+      box.style.textAlign = isNum ? "right" : "left";
+
+      const entry = {
+        box,
+        mask,
+        pageWidth: viewport.width,
+        origLeft: item.left,
+        origTop: item.top,
+        origWidth,
+        origHeight: item.height,
+        fontSize: item.fontSize,
+        isNum,
+        role,
+        colBound,
+        initialText: item.str
+      };
+
+      syncBoxAndMask(entry, coverMode);
+
+      box.addEventListener("input", () => {
+        syncBoxAndMask(entry, htmlCoverModeEl?.value || "auto");
+        recalcTemplateTotals(pageWrap);
+      });
+
+      entries.push(entry);
+      textLayer.appendChild(box);
+    });
+
+    pageWrap._entries = entries;
+    pageWrap.append(maskLayer, textLayer);
+    htmlDocContainer.appendChild(pageWrap);
+  }
+
+  setStatus("Template HTML siap! Angka tergabung per sel & cover dijepit ke batas kolom.", "success");
+});
+
+toggleHtmlCoverBtn?.addEventListener("click", () => {
+  htmlCoverVisible = !htmlCoverVisible;
+  toggleHtmlCoverBtn.textContent = `Cover: ${htmlCoverVisible ? "ON" : "OFF"}`;
+  const mode = htmlCoverModeEl?.value || "auto";
+  htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
+    (pageEl._entries || []).forEach((entry) => syncBoxAndMask(entry, mode));
+  });
+});
+
+htmlCoverModeEl?.addEventListener("change", () => {
+  const mode = htmlCoverModeEl.value || "auto";
+  htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
+    (pageEl._entries || []).forEach((entry) => syncBoxAndMask(entry, mode));
+  });
+});
+
+resetHtmlPageBtn?.addEventListener("click", () => {
+  const mode = htmlCoverModeEl?.value || "auto";
+  htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
+    (pageEl._entries || []).forEach((entry) => {
+      entry.box.textContent = entry.initialText;
+      syncBoxAndMask(entry, mode);
+    });
+    recalcTemplateTotals(pageEl);
+  });
+  setStatus("Semua teks di template HTML dikembalikan ke nilai awal.", "info");
+});
+
+addHtmlRowBtn?.addEventListener("click", () => {
+  const firstPage = htmlDocContainer?.querySelector("[data-html-page]");
+  if (!firstPage) return;
+  const box = document.createElement("div");
+  box.contentEditable = "true";
+  box.dataset.htmlText = "1";
+  box.textContent = "Teks baru";
+  box.className = "absolute text-slate-950 bg-white/95 px-1 border border-indigo-400 text-xs whitespace-nowrap";
+  box.style.left = "40px";
+  box.style.top = "40px";
+  firstPage.appendChild(box);
+});
+
+printHtmlBtn?.addEventListener("click", () => {
+  const content = htmlDocContainer?.innerHTML;
+  if (!content) return;
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(`
+    <!doctype html>
+    <html>
+      <head>
+        <title>Export HTML Template</title>
+        <style>
+          @page { margin: 0; }
+          body { margin: 0; padding: 12px; background: #fff; font-family: Helvetica, Arial, sans-serif; }
+          [data-html-page] { page-break-after: always; }
+          [data-html-page]:last-child { page-break-after: auto; }
+        </style>
+      </head>
+      <body>${content}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  win.print();
+});
 
 initLibraries();
