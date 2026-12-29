@@ -647,7 +647,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
   })
 );
 
-// HTML Editable (Merged Cell BBox + Column Clamped Cover + Anti-Ghost)
+// HTML Editable (Panjang & Tinggi Cover Fleksibel + Safe Margin Border)
 function parseNum(val) {
   const n = Number(String(val || "").replace(/,/g, "").trim());
   return Number.isFinite(n) ? n : 0;
@@ -688,24 +688,9 @@ function detectColumnBounds(items, viewport, scale) {
   const amtH = findCol("AMOUNT");
 
   const bounds = {};
-  if (qtyH) {
-    bounds.qty = {
-      minX: qtyH.left - 34,
-      maxX: priceH ? priceH.left - 6 : qtyH.right + 12
-    };
-  }
-  if (priceH) {
-    bounds.price = {
-      minX: qtyH ? qtyH.right + 4 : priceH.left - 24,
-      maxX: amtH ? amtH.left - 6 : priceH.right + 14
-    };
-  }
-  if (amtH) {
-    bounds.amount = {
-      minX: priceH ? priceH.right + 4 : amtH.left - 42,
-      maxX: Math.min(viewport.width - 4, amtH.right + 18)
-    };
-  }
+  if (qtyH) bounds.qty = { minX: qtyH.left - 34, maxX: priceH ? priceH.left - 6 : qtyH.right + 12 };
+  if (priceH) bounds.price = { minX: qtyH ? qtyH.right + 4 : priceH.left - 24, maxX: amtH ? amtH.left - 6 : priceH.right + 14 };
+  if (amtH) bounds.amount = { minX: priceH ? priceH.right + 4 : amtH.left - 42, maxX: Math.min(viewport.width - 4, amtH.right + 18) };
   return bounds;
 }
 
@@ -748,16 +733,26 @@ function mergeNearbyTextItems(items, viewport, scale) {
   return merged;
 }
 
-function getCoverConfig(mode, isNum, role) {
-  if (mode === "wide") return { padX: isNum ? 6 : 2, padY: 1.5, expandLeft: isNum ? 14 : 6 };
-  if (mode === "slim") return { padX: isNum ? 3 : 1, padY: 1, expandLeft: isNum ? 6 : 2 };
+function getCoverConfig(mode, isNum, role, fontSize) {
+  const basePadY = Math.max(1.5, Math.min(4, fontSize * 0.18));
+  if (mode === "wide") {
+    return { padX: isNum ? 6 : 2.5, padY: basePadY + 1, expandLeft: isNum ? 16 : 8, borderSafe: 2 };
+  }
+  if (mode === "slim") {
+    return { padX: isNum ? 3 : 1.5, padY: basePadY * 0.7, expandLeft: isNum ? 6 : 3, borderSafe: 1.5 };
+  }
   const isAmount = role === "amount";
-  return { padX: isAmount ? 6 : isNum ? 5 : 1.5, padY: 1.5, expandLeft: isAmount ? 14 : isNum ? 10 : 4 };
+  return {
+    padX: isAmount ? 6 : isNum ? 5 : 2,
+    padY: basePadY,
+    expandLeft: isAmount ? 14 : isNum ? 10 : 4,
+    borderSafe: 2
+  };
 }
 
 function syncBoxAndMask(entry, mode) {
   const { box, mask, pageWidth, origLeft, origTop, origWidth, origHeight, fontSize, isNum, role, initialText, colBound } = entry;
-  const cfg = getCoverConfig(mode, isNum, role);
+  const cfg = getCoverConfig(mode, isNum, role, fontSize);
   const currentText = (box.textContent || "").trim();
   const isDirty = currentText !== initialText.trim();
 
@@ -766,52 +761,60 @@ function syncBoxAndMask(entry, mode) {
   mctx.font = `${fontSize}px Helvetica, Arial, sans-serif`;
   const textPx = Math.max(origWidth, mctx.measureText(currentText || " ").width + 6);
 
+  // Tinggi fleksibel berdasarkan fontSize + konten aktual (jika multi-baris)
+  const contentHeight = Math.max(origHeight, fontSize * 1.28, box.scrollHeight || 0);
+  const flexHeight = Math.max(12, contentHeight + cfg.padY * 2);
   const boxTop = origTop - cfg.padY;
-  const boxHeight = Math.max(12, origHeight + cfg.padY * 2);
 
   if (isNum) {
-    const maxRight = colBound ? colBound.maxX - 2 : Math.min(pageWidth - 2.5, origLeft + origWidth);
-    const minLeft = colBound ? colBound.minX + 2 : 0;
-    const rightAnchor = Math.max(minLeft + 16, Math.min(maxRight, origLeft + origWidth));
+    const maxRight = colBound ? colBound.maxX - cfg.borderSafe : Math.min(pageWidth - cfg.borderSafe, origLeft + origWidth);
+    const minLeft = colBound ? colBound.minX + cfg.borderSafe : cfg.borderSafe;
+    const rightAnchor = Math.max(minLeft + 14, Math.min(maxRight, origLeft + origWidth));
 
-    const flexWidth = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
-    const clampedWidth = Math.min(rightAnchor - minLeft, flexWidth);
+    // Panjang fleksibel (dijepit di dalam kolom)
+    const desiredBoxW = isDirty ? Math.max(origWidth, textPx + 4) : Math.max(origWidth, textPx * 0.9);
+    const boxWidth = Math.min(rightAnchor - minLeft, desiredBoxW);
 
     box.style.left = "auto";
-    box.style.right = `${Math.max(0, pageWidth - rightAnchor)}px`;
+    box.style.right = `${Math.max(cfg.borderSafe, pageWidth - rightAnchor)}px`;
     box.style.top = `${boxTop}px`;
-    box.style.width = `${clampedWidth}px`;
-    box.style.height = `${boxHeight}px`;
+    box.style.width = `${boxWidth}px`;
+    box.style.minHeight = `${flexHeight}px`;
+    box.style.height = "auto";
 
-    const maskRight = Math.max(0, pageWidth - (rightAnchor + 1));
-    const desiredMaskW = Math.max(origWidth + cfg.padX * 2, (isDirty ? textPx + cfg.expandLeft : origWidth + cfg.expandLeft));
+    // Mask fleksibel dengan safe margin dari garis border kanan/kiri
+    const maskRight = Math.max(cfg.borderSafe, pageWidth - (rightAnchor - 0.5));
+    const desiredMaskW = Math.max(origWidth + cfg.padX * 2, textPx + cfg.expandLeft);
     const maskWidth = Math.min(rightAnchor - minLeft, desiredMaskW);
 
     mask.style.left = "auto";
     mask.style.right = `${maskRight}px`;
-    mask.style.top = `${boxTop}px`;
+    mask.style.top = `${boxTop - 0.5}px`;
     mask.style.width = `${maskWidth}px`;
-    mask.style.height = `${boxHeight}px`;
+    mask.style.height = `${flexHeight + 1}px`;
   } else {
-    const flexWidth = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
-    const boxLeft = Math.max(0, origLeft - 1);
+    const minLeft = colBound ? colBound.minX + cfg.borderSafe : cfg.borderSafe;
+    const maxRight = colBound ? colBound.maxX - cfg.borderSafe : pageWidth - cfg.borderSafe;
+    const boxLeft = Math.max(minLeft, origLeft - 1);
+    const desiredBoxW = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
+    const boxWidth = Math.min(maxRight - boxLeft, desiredBoxW);
 
     box.style.right = "auto";
     box.style.left = `${boxLeft}px`;
     box.style.top = `${boxTop}px`;
-    box.style.width = `${flexWidth}px`;
-    box.style.height = `${boxHeight}px`;
+    box.style.width = `${boxWidth}px`;
+    box.style.minHeight = `${flexHeight}px`;
+    box.style.height = "auto";
 
-    const maskLeft = Math.max(0, boxLeft - 1);
-    const maskWidth = isDirty
-      ? Math.max(origWidth + cfg.padX, flexWidth + cfg.expandLeft)
-      : Math.max(4, origWidth + cfg.padX);
+    const maskLeft = Math.max(minLeft, boxLeft - 0.5);
+    const desiredMaskW = isDirty ? Math.max(origWidth + cfg.padX, boxWidth + cfg.expandLeft) : Math.max(4, origWidth + cfg.padX);
+    const maskWidth = Math.min(maxRight - maskLeft, desiredMaskW);
 
     mask.style.right = "auto";
     mask.style.left = `${maskLeft}px`;
-    mask.style.top = `${boxTop}px`;
+    mask.style.top = `${boxTop - 0.5}px`;
     mask.style.width = `${maskWidth}px`;
-    mask.style.height = `${boxHeight}px`;
+    mask.style.height = `${flexHeight + 1}px`;
   }
 
   if (!htmlCoverVisible) {
@@ -850,7 +853,7 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     return;
   }
 
-  setStatus("Membangun template HTML presisi...", "info");
+  setStatus("Membangun template HTML dengan cover fleksibel...", "info");
   const buf = await selectedFiles[0].arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
   const coverMode = htmlCoverModeEl?.value || "auto";
@@ -883,17 +886,17 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     pageWrap.appendChild(bgImg);
 
     const maskLayer = document.createElement("div");
-    maskLayer.className = "absolute inset-0 pointer-events-none";
+    maskLayer.className = "absolute inset-0 pointer-events-none z-10";
 
     const textLayer = document.createElement("div");
-    textLayer.className = "absolute inset-0";
+    textLayer.className = "absolute inset-0 z-20";
 
     const colBounds = detectColumnBounds(textContent.items, viewport, scale);
     const mergedItems = mergeNearbyTextItems(textContent.items, viewport, scale);
     const entries = [];
 
     mergedItems.forEach((item) => {
-      const origWidth = Math.max(16, item.right - item.left);
+      const origWidth = Math.max(14, item.right - item.left);
       const isNum = /^[\d.,]+$/.test(item.str);
       let role = "text";
       let colBound = null;
@@ -912,7 +915,7 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
       }
 
       const mask = document.createElement("div");
-      mask.className = "absolute pointer-events-none";
+      mask.className = "absolute pointer-events-none rounded-[1px]";
       maskLayer.appendChild(mask);
 
       const box = document.createElement("div");
@@ -920,7 +923,7 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
       box.dataset.htmlText = "1";
       box.textContent = item.str;
       box.className =
-        "absolute text-slate-950 leading-none outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px] whitespace-nowrap";
+        "absolute text-slate-950 leading-tight outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px] whitespace-nowrap";
       box.style.fontSize = `${item.fontSize}px`;
       box.style.fontFamily = "Helvetica, Arial, sans-serif";
       box.style.textAlign = isNum ? "right" : "left";
@@ -956,7 +959,7 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     htmlDocContainer.appendChild(pageWrap);
   }
 
-  setStatus("Template HTML siap! Angka tergabung per sel & cover dijepit ke batas kolom.", "success");
+  setStatus("Template HTML siap! Panjang & tinggi cover menyesuaikan teks dan border kolom.", "success");
 });
 
 toggleHtmlCoverBtn?.addEventListener("click", () => {
@@ -994,7 +997,7 @@ addHtmlRowBtn?.addEventListener("click", () => {
   box.contentEditable = "true";
   box.dataset.htmlText = "1";
   box.textContent = "Teks baru";
-  box.className = "absolute text-slate-950 bg-white/95 px-1 border border-indigo-400 text-xs whitespace-nowrap";
+  box.className = "absolute text-slate-950 bg-white/95 px-1 border border-indigo-400 text-xs whitespace-nowrap z-30";
   box.style.left = "40px";
   box.style.top = "40px";
   firstPage.appendChild(box);
