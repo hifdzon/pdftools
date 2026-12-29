@@ -27,6 +27,7 @@ const runEraseDownloadBtn = document.getElementById("runEraseDownload");
 
 const pdfToHtmlBtn = document.getElementById("pdfToHtmlBtn");
 const htmlCoverModeEl = document.getElementById("htmlCoverMode");
+const toggleHtmlCoverBtn = document.getElementById("toggleHtmlCoverBtn");
 const resetHtmlPageBtn = document.getElementById("resetHtmlPageBtn");
 const addHtmlRowBtn = document.getElementById("addHtmlRowBtn");
 const printHtmlBtn = document.getElementById("printHtmlBtn");
@@ -36,6 +37,7 @@ let selectedFiles = [];
 let libsReady = false;
 let previewScale = 1.0;
 let highlightTextBoxes = true;
+let htmlCoverVisible = true;
 
 let erasePdfProxy = null;
 let deletedPages = new Set();
@@ -955,7 +957,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
   })
 );
 
-// HTML Editable (Cover Fleksibel + Anchor Kanan untuk Angka)
+// HTML Editable (Anti-Ghost Solid Cover + Fleksibel + Anchor Kanan)
 function parseNum(val) {
   const n = Number(String(val || "").replace(/,/g, "").trim());
   return Number.isFinite(n) ? n : 0;
@@ -971,8 +973,8 @@ function fmtNum(n, decimals = 2) {
 function getCoverConfig(mode, isNum, role) {
   if (mode === "wide") {
     return {
-      insetLeft: isNum ? 14 : 2,
-      insetRight: isNum ? 2 : 3,
+      insetLeft: isNum ? 14 : 1.5,
+      insetRight: isNum ? 2 : 2.5,
       padTop: 1,
       padBottom: 1,
       expandLeft: isNum ? 18 : 6
@@ -1053,7 +1055,13 @@ function syncBoxAndMask(entry, mode) {
     mask.style.height = `${boxHeight}px`;
   }
 
-  mask.style.background = isDirty ? "#ffffff" : "transparent";
+  if (!htmlCoverVisible) {
+    mask.style.background = "transparent";
+    box.style.color = "transparent";
+  } else {
+    mask.style.background = "#ffffff";
+    box.style.color = "#0f172a";
+  }
 }
 
 function recalcTemplateTotals(pageEl) {
@@ -1193,7 +1201,16 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     htmlDocContainer.appendChild(pageWrap);
   }
 
-  setStatus("Template HTML siap! Cover menyesuaikan otomatis saat angka di-edit.", "success");
+  setStatus("Template HTML siap! Cover solid mencegah teks ganda saat di-edit.", "success");
+});
+
+toggleHtmlCoverBtn?.addEventListener("click", () => {
+  htmlCoverVisible = !htmlCoverVisible;
+  toggleHtmlCoverBtn.textContent = `Cover: ${htmlCoverVisible ? "ON" : "OFF"}`;
+  const mode = htmlCoverModeEl?.value || "auto";
+  htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
+    (pageEl._entries || []).forEach((entry) => syncBoxAndMask(entry, mode));
+  });
 });
 
 htmlCoverModeEl?.addEventListener("change", () => {
