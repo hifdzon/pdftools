@@ -25,6 +25,11 @@ const eraserHVal = document.getElementById("eraserHVal");
 const eraseExportModeEl = document.getElementById("eraseExportMode");
 const runEraseDownloadBtn = document.getElementById("runEraseDownload");
 
+const pdfToHtmlBtn = document.getElementById("pdfToHtmlBtn");
+const addHtmlRowBtn = document.getElementById("addHtmlRowBtn");
+const printHtmlBtn = document.getElementById("printHtmlBtn");
+const htmlDocContainer = document.getElementById("htmlDocContainer");
+
 let selectedFiles = [];
 let libsReady = false;
 let previewScale = 1.0;
@@ -178,6 +183,9 @@ clearBtn.addEventListener("click", () => {
   fileList.innerHTML = "";
   previewGrid.innerHTML = "";
   if (allPagesGrid) allPagesGrid.innerHTML = "";
+  if (htmlDocContainer) {
+    htmlDocContainer.innerHTML = '<p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>';
+  }
   statusBox.classList.add("hidden");
 });
 
@@ -396,7 +404,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Tanpa geser saat diklik, tanpa teks ganda, drag handle absolute)
+// Edit PDF (Klik transparan tanpa geser & tanpa menutup garis border)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -528,16 +536,15 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       const redrawLayer = () => {
         layer.innerHTML = "";
 
-        // 1. Eraser manual
         (erasersByPage[pageIndex] || []).forEach((m) => {
           const box = document.createElement("button");
           box.type = "button";
           box.title = "Klik untuk hapus eraser";
           box.className = "absolute z-10 bg-white/95 border border-rose-400/70 hover:border-rose-600";
-          box.style.left = `${m.xPct * 100}%`;
-          box.style.top = `${m.yPct * 100}%`;
-          box.style.width = `${m.wPct * 100}%`;
-          box.style.height = `${m.hPct * 100}%`;
+          box.style.left = `calc(${m.xPct * 100}% + 1.5px)`;
+          box.style.top = `calc(${m.yPct * 100}% + 1px)`;
+          box.style.width = `max(2px, calc(${m.wPct * 100}% - 4px))`;
+          box.style.height = `max(2px, calc(${m.hPct * 100}% - 2px))`;
           box.addEventListener("click", (ev) => {
             ev.stopPropagation();
             erasersByPage[pageIndex] = (erasersByPage[pageIndex] || []).filter((x) => x.id !== m.id);
@@ -546,21 +553,21 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih di posisi ASLI hanya jika benar-benar diedit atau digeser
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
           if (!isDirty) return;
           const origW = editObj.wPct * viewport.width;
+          const insetLeft = 1.5;
+          const insetRight = 2.5;
           const origMask = document.createElement("div");
           origMask.className = "absolute z-10 bg-white pointer-events-none";
-          origMask.style.left = `${editObj.origXPct * viewport.width + 0.5}px`;
-          origMask.style.top = `${editObj.origYPct * viewport.height + 0.5}px`;
-          origMask.style.width = `${Math.max(4, origW - 1)}px`;
-          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 1)}px`;
+          origMask.style.left = `${editObj.origXPct * viewport.width + insetLeft}px`;
+          origMask.style.top = `${editObj.origYPct * viewport.height + 1}px`;
+          origMask.style.width = `${Math.max(2, origW - insetLeft - insetRight)}px`;
+          origMask.style.height = `${Math.max(3, editObj.hPct * viewport.height - 2)}px`;
           layer.appendChild(origMask);
         });
 
-        // 3. Inline input (posisi tetap sama persis dengan teks asli saat belum di-edit)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -581,10 +588,10 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
           if (editObj) {
             const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
-            const boxH = Math.max(14, editObj.hPct * viewport.height);
+            const boxH = Math.max(13, editObj.hPct * viewport.height);
             const origW = editObj.wPct * viewport.width;
-            const boxW = Math.max(16, origW);
-            const curLeftPx = editObj.xPct * viewport.width;
+            const boxW = Math.max(14, origW - 2);
+            const curLeftPx = editObj.xPct * viewport.width + 1;
             const curTopPx = editObj.yPct * viewport.height;
 
             const wrap = document.createElement("div");
@@ -592,7 +599,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             wrap.style.top = `${curTopPx}px`;
             wrap.style.width = `${boxW}px`;
             wrap.style.height = `${boxH}px`;
-            wrap.className = "group absolute z-20";
+            wrap.className = "group absolute z-20 box-border";
 
             const grip = document.createElement("span");
             grip.title = "Tahan untuk geser posisi";
@@ -606,9 +613,9 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             input.dataset.runId = runId;
             const pxFont = Math.max(8, editObj.fontSizePt * zoom);
             input.style.fontSize = `${pxFont}px`;
-            input.className = `w-full h-full ${
+            input.className = `box-border w-full h-full ${
               isDirty ? "bg-white text-slate-950" : "bg-transparent text-transparent caret-indigo-600"
-            } font-medium p-0 m-0 border-0 ring-1 ring-indigo-400/50 leading-none focus:outline-none ${
+            } font-medium px-0.5 m-0 border-0 outline outline-1 outline-indigo-400/50 -outline-offset-1 leading-none focus:outline-indigo-500 ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
@@ -789,9 +796,9 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         ctx.fillStyle = "#ffffff";
         for (const m of erasersByPage[pageIndex] || []) {
           ctx.fillRect(
-            m.xPct * tempCanvas.width + 1,
+            m.xPct * tempCanvas.width + 1.5,
             m.yPct * tempCanvas.height + 1,
-            Math.max(2, m.wPct * tempCanvas.width - 2),
+            Math.max(2, m.wPct * tempCanvas.width - 4),
             Math.max(2, m.hPct * tempCanvas.height - 2)
           );
         }
@@ -802,19 +809,21 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
           const clean = e.newText.trim();
           const origW = e.wPct * tempCanvas.width;
-          const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
+          const insetLeft = 1.5 * scale;
+          const insetRight = 2.5 * scale;
+          const mh = Math.max(6, e.hPct * tempCanvas.height - 2 * scale);
 
           ctx.fillStyle = "#ffffff";
           ctx.fillRect(
-            e.origXPct * tempCanvas.width + 0.5,
-            e.origYPct * tempCanvas.height + 0.5,
-            Math.max(6, origW - 1),
+            e.origXPct * tempCanvas.width + insetLeft,
+            e.origYPct * tempCanvas.height + scale,
+            Math.max(4, origW - insetLeft - insetRight),
             mh
           );
 
-          const mx = e.xPct * tempCanvas.width + 0.5;
-          const my = e.yPct * tempCanvas.height + 0.5;
-          const mw = Math.max(6, origW - 1);
+          const mx = e.xPct * tempCanvas.width + insetLeft;
+          const my = e.yPct * tempCanvas.height + scale;
+          const mw = Math.max(4, origW - insetLeft - insetRight);
           ctx.fillRect(mx, my, mw, mh);
 
           if (clean) {
@@ -879,9 +888,9 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
       for (const m of erasersByPage[origIdx] || []) {
         page.drawRectangle({
-          x: m.xPct * width + 1,
+          x: m.xPct * width + 1.5,
           y: height - (m.yPct + m.hPct) * height + 1,
-          width: Math.max(2, m.wPct * width - 2),
+          width: Math.max(2, m.wPct * width - 4),
           height: Math.max(2, m.hPct * height - 2),
           color: rgb(1, 1, 1)
         });
@@ -892,19 +901,21 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (e.newText === e.originalText && !e.moved) continue;
 
         const origW = e.wPct * width;
-        const boxH = Math.max(6, e.hPct * height - 2);
-        const boxW = Math.max(6, origW - 1);
+        const insetLeft = 1.5;
+        const insetRight = 2.5;
+        const boxH = Math.max(4, e.hPct * height - 2);
+        const boxW = Math.max(4, origW - insetLeft - insetRight);
 
         page.drawRectangle({
-          x: e.origXPct * width + 0.5,
-          y: height - (e.origYPct + e.hPct) * height + 0.5,
+          x: e.origXPct * width + insetLeft,
+          y: height - (e.origYPct + e.hPct) * height + 1,
           width: boxW,
           height: boxH,
           color: rgb(1, 1, 1)
         });
 
-        const boxX = e.xPct * width + 0.5;
-        const boxY = height - (e.yPct + e.hPct) * height + 0.5;
+        const boxX = e.xPct * width + insetLeft;
+        const boxY = height - (e.yPct + e.hPct) * height + 1;
         page.drawRectangle({
           x: boxX,
           y: boxY,
@@ -941,5 +952,195 @@ runEraseDownloadBtn?.addEventListener("click", () =>
     setStatus("Selesai! PDF hasil edit terunduh.", "success");
   })
 );
+
+// HTML Editable (Format Template Sama Persis dengan PDF yang Di-upload)
+function parseNum(val) {
+  const n = Number(String(val || "").replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fmtNum(n, decimals = 2) {
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
+
+function escapeHtml(str) {
+  return String(str || "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;");
+}
+
+function recalcTemplateTotals(pageEl) {
+  if (!pageEl) return;
+  const rows = Array.from(pageEl.querySelectorAll("[data-html-text='1']"));
+  const qtyItems = rows.filter((el) => el.dataset.role === "qty");
+  const priceItems = rows.filter((el) => el.dataset.role === "price");
+  const amtItems = rows.filter((el) => el.dataset.role === "amount");
+
+  // Cocokkan per baris Y terdekat untuk auto-hitung Amount jika qty & price ada
+  qtyItems.forEach((qEl) => {
+    const qY = Number(qEl.dataset.y || 0);
+    const pEl = priceItems.find((x) => Math.abs(Number(x.dataset.y || 0) - qY) <= 4);
+    const aEl = amtItems.find((x) => Math.abs(Number(x.dataset.y || 0) - qY) <= 4);
+    if (pEl && aEl && document.activeElement !== aEl) {
+      const qty = parseNum(qEl.textContent);
+      const price = parseNum(pEl.textContent);
+      if (qty > 0 && price > 0) {
+        aEl.textContent = fmtNum(qty * price, 2);
+      }
+    }
+  });
+}
+
+pdfToHtmlBtn?.addEventListener("click", async () => {
+  if (!selectedFiles[0] || !window.pdfjsLib) {
+    setStatus("Upload PDF terlebih dahulu.", "error");
+    return;
+  }
+
+  setStatus("Membangun template HTML sesuai layout PDF...", "info");
+  const buf = await selectedFiles[0].arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+
+  htmlDocContainer.innerHTML = "";
+
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const scale = 1.25;
+    const viewport = page.getViewport({ scale });
+    const textContent = await page.getTextContent();
+
+    // Render latar belakang (garis tabel, logo, stempel) ke data URL
+    const bgCanvas = document.createElement("canvas");
+    bgCanvas.width = viewport.width;
+    bgCanvas.height = viewport.height;
+    const bgCtx = bgCanvas.getContext("2d");
+    await page.render({ canvasContext: bgCtx, viewport }).promise;
+    const bgUrl = bgCanvas.toDataURL("image/jpeg", 0.92);
+
+    const pageWrap = document.createElement("div");
+    pageWrap.dataset.htmlPage = String(p);
+    pageWrap.className = "relative mx-auto mb-6 border border-slate-300 shadow bg-white overflow-hidden";
+    pageWrap.style.width = `${viewport.width}px`;
+    pageWrap.style.height = `${viewport.height}px`;
+
+    const bgImg = document.createElement("img");
+    bgImg.src = bgUrl;
+    bgImg.alt = `Halaman ${p}`;
+    bgImg.className = "block w-full h-full select-none pointer-events-none";
+    pageWrap.appendChild(bgImg);
+
+    // Tutupi teks asli dengan lapisan putih tipis lalu render teks editable di atasnya
+    const maskLayer = document.createElement("div");
+    maskLayer.className = "absolute inset-0 pointer-events-none";
+
+    const textLayer = document.createElement("div");
+    textLayer.className = "absolute inset-0";
+
+    // Deteksi posisi X kolom angka (QTY COVER, Unit Price, Amount) dari header jika ada
+    const colHints = { qtyX: null, priceX: null, amtX: null };
+    textContent.items.forEach((it) => {
+      const s = (it.str || "").toUpperCase();
+      const x = window.pdfjsLib.Util.transform(viewport.transform, it.transform)[4];
+      if (s.includes("QTY")) colHints.qtyX = x;
+      if (s.includes("UNIT") || s.includes("PRICE")) colHints.priceX = x;
+      if (s.includes("AMOUNT")) colHints.amtX = x;
+    });
+
+    textContent.items.forEach((item) => {
+      if (!item.str || !item.str.trim()) return;
+      const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
+      const fontSize = Math.max(8, Math.hypot(tx[2], tx[3]));
+      const left = tx[4];
+      const top = tx[5] - fontSize;
+      const width = Math.max(18, (item.width || item.str.length * fontSize * 0.5) * scale);
+      const height = Math.max(12, fontSize * 1.25);
+
+      const mask = document.createElement("div");
+      mask.className = "absolute bg-white";
+      mask.style.left = `${left - 1}px`;
+      mask.style.top = `${top}px`;
+      mask.style.width = `${width + 3}px`;
+      mask.style.height = `${height}px`;
+      maskLayer.appendChild(mask);
+
+      const isNum = /^[\d.,]+$/.test(item.str.trim());
+      let role = "text";
+      if (isNum) {
+        if (colHints.amtX !== null && Math.abs(left - colHints.amtX) < 90) role = "amount";
+        else if (colHints.priceX !== null && Math.abs(left - colHints.priceX) < 80) role = "price";
+        else if (colHints.qtyX !== null && Math.abs(left - colHints.qtyX) < 80) role = "qty";
+      }
+
+      const box = document.createElement("div");
+      box.contentEditable = "true";
+      box.dataset.htmlText = "1";
+      box.dataset.role = role;
+      box.dataset.y = String(top);
+      box.textContent = item.str;
+      box.className =
+        "absolute text-slate-950 leading-none outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px]";
+      box.style.left = `${left - 1}px`;
+      box.style.top = `${top}px`;
+      box.style.minWidth = `${width + 2}px`;
+      box.style.height = `${height}px`;
+      box.style.fontSize = `${fontSize}px`;
+      box.style.fontFamily = "Helvetica, Arial, sans-serif";
+      box.style.textAlign = isNum ? "right" : "left";
+
+      box.addEventListener("input", () => {
+        recalcTemplateTotals(pageWrap);
+      });
+
+      textLayer.appendChild(box);
+    });
+
+    pageWrap.append(maskLayer, textLayer);
+    htmlDocContainer.appendChild(pageWrap);
+  }
+
+  setStatus("Template HTML siap! Klik langsung teks/angka di posisi aslinya untuk mengedit.", "success");
+});
+
+addHtmlRowBtn?.addEventListener("click", () => {
+  const firstPage = htmlDocContainer?.querySelector("[data-html-page]");
+  if (!firstPage) return;
+  const box = document.createElement("div");
+  box.contentEditable = "true";
+  box.dataset.htmlText = "1";
+  box.textContent = "Teks baru";
+  box.className = "absolute text-slate-950 bg-white/90 px-1 border border-indigo-400 text-xs";
+  box.style.left = "40px";
+  box.style.top = "40px";
+  firstPage.appendChild(box);
+});
+
+printHtmlBtn?.addEventListener("click", () => {
+  const content = htmlDocContainer?.innerHTML;
+  if (!content) return;
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(`
+    <!doctype html>
+    <html>
+      <head>
+        <title>Export HTML Template</title>
+        <style>
+          @page { margin: 0; }
+          body { margin: 0; padding: 12px; background: #fff; font-family: Helvetica, Arial, sans-serif; }
+          [data-html-page] { page-break-after: always; }
+          [data-html-page]:last-child { page-break-after: auto; }
+        </style>
+      </head>
+      <body>${content}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  win.print();
+});
 
 initLibraries();
