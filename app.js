@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline polos seperti Adobe PDF: klik langsung aktif, tanpa popup, tanpa geser)
+// Edit PDF (Inline presisi: anchor terkunci ke posisi asli, tidak memotong border tabel)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -501,14 +501,14 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih inset (tidak menimpa border tabel)
+        // 2. Mask putih inset (menjaga garis border tabel tetap utuh)
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const maskEl = document.createElement("div");
           maskEl.className = "absolute z-10 bg-white pointer-events-none";
-          maskEl.style.left = `${editObj.xPct * 100}%`;
-          maskEl.style.top = `${editObj.yPct * 100}%`;
-          maskEl.style.width = `${editObj.wPct * 100}%`;
-          maskEl.style.height = `${editObj.hPct * 100}%`;
+          maskEl.style.left = `${(editObj.xPct * viewport.width + 1.5)}px`;
+          maskEl.style.top = `${(editObj.yPct * viewport.height + 1.5)}px`;
+          maskEl.style.width = `${Math.max(4, editObj.wPct * viewport.width - 3)}px`;
+          maskEl.style.height = `${Math.max(4, editObj.hPct * viewport.height - 3)}px`;
           layer.appendChild(maskEl);
         });
 
@@ -517,12 +517,15 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
           const fontHeight = Math.max(9, Math.hypot(tx[2], tx[3]));
-          const widthPx = Math.max(16, (item.width || item.str.length * fontHeight * 0.52) * zoom);
+          const origWidthPx = Math.max(12, (item.width || item.str.length * fontHeight * 0.5) * zoom);
           const leftPx = tx[4];
           const topPx = tx[5] - fontHeight;
 
           const baseTx = window.pdfjsLib.Util.transform(baseViewport.transform, item.transform);
           const baseFontPt = Math.max(6.5, Math.hypot(baseTx[2], baseTx[3]));
+          const origWidthPt = Math.max(6, item.width || item.str.length * baseFontPt * 0.5);
+          const baseLeftPt = baseTx[4];
+          const baseRightPt = baseLeftPt + origWidthPt;
           const baseBaselinePt = baseViewport.height - baseTx[5];
 
           const runId = `${idx}-${item.str.slice(0, 12)}`;
@@ -534,12 +537,13 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             input.value = editObj.newText;
             input.dataset.runId = runId;
             const pxFont = Math.max(8, editObj.fontSizePt * zoom);
+            const boxW = Math.max(24, editObj.wPct * viewport.width);
             input.style.left = `${editObj.xPct * 100}%`;
             input.style.top = `${editObj.yPct * 100}%`;
-            input.style.width = `${Math.max(24, editObj.wPct * viewport.width)}px`;
+            input.style.width = `${boxW}px`;
             input.style.height = `${Math.max(14, editObj.hPct * viewport.height)}px`;
             input.style.fontSize = `${pxFont}px`;
-            input.className = `absolute z-20 bg-white text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none focus:ring-1 focus:ring-indigo-500/70 ${
+            input.className = `absolute z-20 bg-transparent text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none focus:bg-white/95 ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
@@ -565,7 +569,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             btn.title = item.str;
             btn.style.left = `${(leftPx / viewport.width) * 100}%`;
             btn.style.top = `${(topPx / viewport.height) * 100}%`;
-            btn.style.width = `${(widthPx / viewport.width) * 100}%`;
+            btn.style.width = `${(origWidthPx / viewport.width) * 100}%`;
             btn.style.height = `${Math.max(14, fontHeight)}px`;
             btn.className = highlightTextBoxes
               ? "absolute z-10 bg-transparent hover:bg-indigo-500/15 cursor-text p-0 m-0 border-0"
@@ -585,8 +589,10 @@ async function renderAllPagesEditor(file, keepEdits = false) {
                 newText: item.str,
                 xPct: leftPx / viewport.width,
                 yPct: topPx / viewport.height,
-                wPct: widthPx / viewport.width,
+                wPct: origWidthPx / viewport.width,
                 hPct: Math.max(0.015, fontHeight / viewport.height),
+                baseLeftPt,
+                baseRightPt,
                 baseBaselinePt,
                 fontSizePt: baseFontPt,
                 isNumeric: /^[\d.,$+\-\s]+$/.test(item.str.trim())
@@ -595,7 +601,8 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               const target = layer.querySelector(`input[data-run-id="${CSS.escape(runId)}"]`);
               if (target) {
                 target.focus();
-                target.select();
+                const len = target.value.length;
+                target.setSelectionRange(len, len);
               }
             });
             layer.appendChild(btn);
@@ -679,7 +686,8 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (deletedPages.has(pageIndex)) continue;
 
         const page = await erasePdfProxy.getPage(p);
-        const viewport = page.getViewport({ scale: 2.0 });
+        const scale = 2.0;
+        const viewport = page.getViewport({ scale });
         const origViewport = page.getViewport({ scale: 1 });
         const tempCanvas = document.createElement("canvas");
         tempCanvas.width = viewport.width;
@@ -699,8 +707,8 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
         const edits = Object.values(textEditsByPage[pageIndex] || {});
         for (const e of edits) {
-          const padX = 1.5;
-          const padY = 1.0;
+          const padX = 2.5;
+          const padY = 2.5;
           const mx = e.xPct * tempCanvas.width + padX;
           const my = e.yPct * tempCanvas.height + padY;
           const mw = Math.max(4, e.wPct * tempCanvas.width - padX * 2);
@@ -711,17 +719,17 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
           const clean = e.newText.trim();
           if (clean) {
-            const px = Math.max(10, e.fontSizePt * (viewport.width / origViewport.width));
+            const px = Math.max(9, e.fontSizePt * scale);
             ctx.font = `${px}px Helvetica, Arial, sans-serif`;
             ctx.fillStyle = "#0f172a";
-            ctx.textBaseline = "bottom";
-            const baselineY = (origViewport.height - e.baseBaselinePt) * (viewport.height / origViewport.height);
-            if (e.isNumeric) {
+            ctx.textBaseline = "alphabetic";
+            const baselineY = (origViewport.height - e.baseBaselinePt) * scale;
+            if (e.isNumeric && typeof e.baseRightPt === "number") {
               ctx.textAlign = "right";
-              ctx.fillText(clean, mx + mw, baselineY);
+              ctx.fillText(clean, e.baseRightPt * scale, baselineY);
             } else {
               ctx.textAlign = "left";
-              ctx.fillText(clean, mx, baselineY);
+              ctx.fillText(clean, (typeof e.baseLeftPt === "number" ? e.baseLeftPt : e.xPct * origViewport.width) * scale, baselineY);
             }
           }
         }
@@ -775,7 +783,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
       const edits = Object.values(textEditsByPage[origIdx] || {});
       for (const e of edits) {
         const padX = 1.5;
-        const padY = 1.0;
+        const padY = 1.5;
         const boxX = e.xPct * width + padX;
         const boxW = Math.max(4, e.wPct * width - padX * 2);
         const boxH = Math.max(4, e.hPct * height - padY * 2);
@@ -793,7 +801,9 @@ runEraseDownloadBtn?.addEventListener("click", () =>
         if (clean) {
           const size = Math.max(6.5, Math.min(48, Number(e.fontSizePt) || 9.5));
           const textW = font.widthOfTextAtSize(clean, size);
-          const drawX = e.isNumeric ? Math.max(boxX, boxX + boxW - textW) : boxX;
+          const drawX = e.isNumeric && typeof e.baseRightPt === "number"
+            ? Math.max(boxX, e.baseRightPt - textW)
+            : (typeof e.baseLeftPt === "number" ? e.baseLeftPt : boxX);
           const drawY = typeof e.baseBaselinePt === "number" ? e.baseBaselinePt : boxY;
 
           page.drawText(clean, {
