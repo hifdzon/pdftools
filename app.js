@@ -397,7 +397,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline Text +/- Karakter, +/- Font Size, Drag Handle, Simetris Export)
+// Edit PDF (Inline murni di tempatnya, tidak geser; Alt+Drag / Shift+Drag untuk geser seadanya)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -502,7 +502,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask simetris untuk teks yang sedang diedit (di koordinat asli)
+        // 2. Mask simetris di posisi asli
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const maskEl = document.createElement("div");
           maskEl.className = "absolute bg-white pointer-events-none";
@@ -513,7 +513,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(maskEl);
         });
 
-        // 3. Text-layer click-to-replace items
+        // 3. Inline text input murni di tempatnya (tahan Alt/Shift + drag untuk geser seadanya)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -531,68 +531,28 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const editObj = textEditsByPage[pageIndex][runId];
 
           if (editObj) {
-            const wrap = document.createElement("div");
-            wrap.style.left = `${editObj.xPct * 100}%`;
-            wrap.style.top = `${editObj.yPct * 100}%`;
-            wrap.className = "absolute inline-flex items-center bg-white border border-indigo-500/90 shadow-sm max-w-[95%]";
-
-            const handle = document.createElement("button");
-            handle.type = "button";
-            handle.title = "Geser posisi teks";
-            handle.textContent = "⋮⋮";
-            handle.className = "px-1 py-0.5 text-[10px] leading-none text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-grab active:cursor-grabbing border-r border-indigo-300 shrink-0";
-
-            const decCharBtn = document.createElement("button");
-            decCharBtn.type = "button";
-            decCharBtn.title = "Kurangi 1 karakter di akhir";
-            decCharBtn.textContent = "⌫";
-            decCharBtn.className = "px-1 text-[10px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
-
-            const addSpaceBtn = document.createElement("button");
-            addSpaceBtn.type = "button";
-            addSpaceBtn.title = "Tambah spasi di akhir";
-            addSpaceBtn.textContent = "+";
-            addSpaceBtn.className = "px-1 text-[10px] leading-none text-emerald-700 hover:bg-emerald-50 border-r border-slate-200 shrink-0";
-
-            const fontMinusBtn = document.createElement("button");
-            fontMinusBtn.type = "button";
-            fontMinusBtn.title = "Perkecil ukuran huruf";
-            fontMinusBtn.textContent = "A-";
-            fontMinusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
-
-            const fontPlusBtn = document.createElement("button");
-            fontPlusBtn.type = "button";
-            fontPlusBtn.title = "Perbesar ukuran huruf";
-            fontPlusBtn.textContent = "A+";
-            fontPlusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200 shrink-0";
-
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
             input.placeholder = "(dihapus)";
-            const syncInputStyle = () => {
-              const pxFont = Math.max(8, editObj.fontSizePt * zoom);
-              input.style.fontSize = `${pxFont}px`;
-              input.style.height = `${Math.max(16, editObj.maskH * viewport.height)}px`;
-              const cellW = Math.max(36, editObj.maskW * viewport.width);
-              input.style.width = `${editObj.isNumeric ? cellW : Math.min(240, Math.max(cellW, editObj.newText.length * pxFont * 0.58))}px`;
-              input.className = `bg-transparent text-slate-950 font-medium px-1 leading-none focus:outline-none ${
-                editObj.isNumeric ? "text-right" : "text-left"
-              }`;
-            };
-            syncInputStyle();
-
-            const delBtn = document.createElement("button");
-            delBtn.type = "button";
-            delBtn.title = "Batalkan edit teks ini";
-            delBtn.textContent = "×";
-            delBtn.className = "px-1 text-[11px] leading-none text-rose-700 hover:bg-rose-50 border-l border-slate-200 shrink-0";
+            input.title = "Ketik/tambah/kurangi langsung · Tahan Alt atau Shift + drag untuk geser · Esc batal";
+            const pxFont = Math.max(8, editObj.fontSizePt * zoom);
+            const cellW = Math.max(24, editObj.maskW * viewport.width);
+            input.style.left = `${editObj.xPct * 100}%`;
+            input.style.top = `${editObj.yPct * 100}%`;
+            input.style.fontSize = `${pxFont}px`;
+            input.style.height = `${Math.max(14, editObj.maskH * viewport.height)}px`;
+            input.style.width = `${cellW}px`;
+            input.className = `absolute bg-white/95 text-slate-950 font-medium px-0.5 leading-none border border-indigo-400/70 focus:outline-none focus:border-indigo-600 ${
+              editObj.isNumeric ? "text-right" : "text-left"
+            }`;
 
             input.addEventListener("click", (ev) => ev.stopPropagation());
             input.addEventListener("input", () => {
               editObj.newText = input.value;
               editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(input.value.trim());
-              syncInputStyle();
+              input.classList.toggle("text-right", editObj.isNumeric);
+              input.classList.toggle("text-left", !editObj.isNumeric);
             });
             input.addEventListener("keydown", (ev) => {
               if (ev.key === "Escape") {
@@ -601,44 +561,11 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               }
             });
 
-            decCharBtn.addEventListener("click", (ev) => {
+            input.addEventListener("pointerdown", (ev) => {
+              if (!ev.altKey && !ev.shiftKey) return;
+              ev.preventDefault();
               ev.stopPropagation();
-              editObj.newText = editObj.newText.slice(0, -1);
-              editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(editObj.newText.trim());
-              input.value = editObj.newText;
-              syncInputStyle();
-              input.focus();
-            });
-
-            addSpaceBtn.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              editObj.newText = `${editObj.newText} `;
-              input.value = editObj.newText;
-              syncInputStyle();
-              input.focus();
-            });
-
-            fontMinusBtn.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              editObj.fontSizePt = Math.max(6.5, Number((editObj.fontSizePt - 0.5).toFixed(1)));
-              syncInputStyle();
-            });
-
-            fontPlusBtn.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              editObj.fontSizePt = Math.min(48, Number((editObj.fontSizePt + 0.5).toFixed(1)));
-              syncInputStyle();
-            });
-
-            delBtn.addEventListener("click", (ev) => {
-              ev.stopPropagation();
-              delete textEditsByPage[pageIndex][runId];
-              redrawLayer();
-            });
-
-            handle.addEventListener("pointerdown", (ev) => {
-              ev.stopPropagation();
-              handle.setPointerCapture(ev.pointerId);
+              input.setPointerCapture(ev.pointerId);
               const rect = layer.getBoundingClientRect();
               activeEditDrag = {
                 editObj,
@@ -648,23 +575,22 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               };
             });
 
-            handle.addEventListener("pointermove", (ev) => {
+            input.addEventListener("pointermove", (ev) => {
               if (!activeEditDrag || activeEditDrag.editObj !== editObj) return;
               const { rect, offsetX, offsetY } = activeEditDrag;
               const nx = (ev.clientX - rect.left - offsetX) / rect.width;
               const ny = (ev.clientY - rect.top - offsetY) / rect.height;
-              editObj.xPct = Math.max(0, Math.min(0.95, nx));
+              editObj.xPct = Math.max(0, Math.min(0.96, nx));
               editObj.yPct = Math.max(0, Math.min(0.96, ny));
-              wrap.style.left = `${editObj.xPct * 100}%`;
-              wrap.style.top = `${editObj.yPct * 100}%`;
+              input.style.left = `${editObj.xPct * 100}%`;
+              input.style.top = `${editObj.yPct * 100}%`;
             });
 
-            handle.addEventListener("pointerup", () => {
+            input.addEventListener("pointerup", () => {
               activeEditDrag = null;
             });
 
-            wrap.append(handle, decCharBtn, addSpaceBtn, fontMinusBtn, fontPlusBtn, input, delBtn);
-            layer.appendChild(wrap);
+            layer.appendChild(input);
           } else {
             const slot = document.createElement("div");
             slot.style.left = `${(leftPx / viewport.width) * 100}%`;
