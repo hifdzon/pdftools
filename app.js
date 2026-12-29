@@ -398,7 +398,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Draggable Inline Text + Simetris Mask + Eraser + Hapus Halaman)
+// Edit PDF (Inline Text +/- Karakter, +/- Font Size, Drag Handle, Simetris Mask)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -529,7 +529,6 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             const wrap = document.createElement("div");
             wrap.style.left = `${editObj.xPct * 100}%`;
             wrap.style.top = `${editObj.yPct * 100}%`;
-            wrap.style.minWidth = `${editObj.wPct * 100}%`;
             wrap.className = "absolute inline-flex items-center bg-white border border-indigo-500/90 shadow-sm";
 
             const handle = document.createElement("button");
@@ -538,36 +537,93 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             handle.textContent = "⋮⋮";
             handle.className = "px-1 py-0.5 text-[10px] leading-none text-indigo-700 bg-indigo-50 hover:bg-indigo-100 cursor-grab active:cursor-grabbing border-r border-indigo-300";
 
+            const decCharBtn = document.createElement("button");
+            decCharBtn.type = "button";
+            decCharBtn.title = "Kurangi 1 karakter di akhir";
+            decCharBtn.textContent = "⌫";
+            decCharBtn.className = "px-1 text-[10px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+
+            const addSpaceBtn = document.createElement("button");
+            addSpaceBtn.type = "button";
+            addSpaceBtn.title = "Tambah spasi/huruf di akhir";
+            addSpaceBtn.textContent = "+";
+            addSpaceBtn.className = "px-1 text-[10px] leading-none text-emerald-700 hover:bg-emerald-50 border-r border-slate-200";
+
+            const fontMinusBtn = document.createElement("button");
+            fontMinusBtn.type = "button";
+            fontMinusBtn.title = "Perkecil ukuran huruf";
+            fontMinusBtn.textContent = "A-";
+            fontMinusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+
+            const fontPlusBtn = document.createElement("button");
+            fontPlusBtn.type = "button";
+            fontPlusBtn.title = "Perbesar ukuran huruf";
+            fontPlusBtn.textContent = "A+";
+            fontPlusBtn.className = "px-1 text-[9px] leading-none text-slate-700 hover:bg-slate-100 border-r border-slate-200";
+
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
             input.placeholder = "(dihapus)";
-            const pxFont = Math.max(8.5, editObj.fontSizePt * zoom);
-            input.style.fontSize = `${pxFont}px`;
-            input.style.height = `${Math.max(16, editObj.maskH * viewport.height)}px`;
-            input.style.width = `${Math.max(56, editObj.maskW * viewport.width)}px`;
-            input.className = `bg-transparent text-slate-950 font-medium px-1 leading-none focus:outline-none ${
-              editObj.isNumeric ? "text-right" : "text-left"
-            }`;
+            const syncInputStyle = () => {
+              const pxFont = Math.max(8, editObj.fontSizePt * zoom);
+              input.style.fontSize = `${pxFont}px`;
+              input.style.height = `${Math.max(16, editObj.maskH * viewport.height)}px`;
+              const baseW = Math.max(52, editObj.maskW * viewport.width);
+              const extraW = Math.max(0, (editObj.newText.length - editObj.originalText.length) * pxFont * 0.55);
+              input.style.width = `${Math.min(420, baseW + extraW)}px`;
+              input.className = `bg-transparent text-slate-950 font-medium px-1 leading-none focus:outline-none ${
+                editObj.isNumeric ? "text-right" : "text-left"
+              }`;
+            };
+            syncInputStyle();
 
             const delBtn = document.createElement("button");
             delBtn.type = "button";
             delBtn.title = "Batalkan edit teks ini";
             delBtn.textContent = "×";
-            delBtn.className = "px-1 text-[11px] leading-none text-rose-700 hover:bg-rose-50";
+            delBtn.className = "px-1 text-[11px] leading-none text-rose-700 hover:bg-rose-50 border-l border-slate-200";
 
             input.addEventListener("click", (ev) => ev.stopPropagation());
             input.addEventListener("input", () => {
               editObj.newText = input.value;
               editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(input.value.trim());
-              input.classList.toggle("text-right", editObj.isNumeric);
-              input.classList.toggle("text-left", !editObj.isNumeric);
+              syncInputStyle();
             });
             input.addEventListener("keydown", (ev) => {
               if (ev.key === "Escape") {
                 delete textEditsByPage[pageIndex][runId];
                 redrawLayer();
               }
+            });
+
+            decCharBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              editObj.newText = editObj.newText.slice(0, -1);
+              editObj.isNumeric = /^[\d.,$+\-\s]+$/.test(editObj.newText.trim());
+              input.value = editObj.newText;
+              syncInputStyle();
+              input.focus();
+            });
+
+            addSpaceBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              editObj.newText = `${editObj.newText} `;
+              input.value = editObj.newText;
+              syncInputStyle();
+              input.focus();
+            });
+
+            fontMinusBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              editObj.fontSizePt = Math.max(6.5, Number((editObj.fontSizePt - 0.5).toFixed(1)));
+              syncInputStyle();
+            });
+
+            fontPlusBtn.addEventListener("click", (ev) => {
+              ev.stopPropagation();
+              editObj.fontSizePt = Math.min(48, Number((editObj.fontSizePt + 0.5).toFixed(1)));
+              syncInputStyle();
             });
 
             delBtn.addEventListener("click", (ev) => {
@@ -603,7 +659,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               activeEditDrag = null;
             });
 
-            wrap.append(handle, input, delBtn);
+            wrap.append(handle, decCharBtn, addSpaceBtn, fontMinusBtn, fontPlusBtn, input, delBtn);
             layer.appendChild(wrap);
           } else {
             const slot = document.createElement("div");
