@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline anti-geser, anti-ghost, aman di dalam sel tabel)
+// Edit PDF (Inline anti-geser untuk <4 karakter + drag saat tahan handle/Alt)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -480,6 +480,56 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
       if (!textEditsByPage[pageIndex]) textEditsByPage[pageIndex] = {};
 
+      const attachDrag = (handleEl, editObj, boxW, boxH, onMoveVisual) => {
+        handleEl.addEventListener("pointerdown", (ev) => {
+          if (deletedPages.has(pageIndex)) return;
+          ev.stopPropagation();
+          ev.preventDefault();
+
+          const rect = layer.getBoundingClientRect();
+          const startX = ev.clientX;
+          const startY = ev.clientY;
+          const origLeftPx = editObj.xPct * rect.width;
+          const origTopPx = editObj.yPct * rect.height;
+
+          let curLeftPx = origLeftPx;
+          let curTopPx = origTopPx;
+
+          const onMove = (moveEv) => {
+            const dx = moveEv.clientX - startX;
+            const dy = moveEv.clientY - startY;
+            curLeftPx = Math.max(0, Math.min(rect.width - boxW, origLeftPx + dx));
+            curTopPx = Math.max(0, Math.min(rect.height - boxH, origTopPx + dy));
+            onMoveVisual(curLeftPx, curTopPx);
+          };
+
+          const onUp = () => {
+            window.removeEventListener("pointermove", onMove);
+            window.removeEventListener("pointerup", onUp);
+
+            const dxPct = (curLeftPx - origLeftPx) / rect.width;
+            const dyPct = (curTopPx - origTopPx) / rect.height;
+
+            editObj.xPct = curLeftPx / rect.width;
+            editObj.yPct = curTopPx / rect.height;
+
+            if (typeof editObj.baseLeftPt === "number") {
+              editObj.baseLeftPt += dxPct * baseViewport.width;
+            }
+            if (typeof editObj.baseRightPt === "number") {
+              editObj.baseRightPt += dxPct * baseViewport.width;
+            }
+            if (typeof editObj.baseBaselinePt === "number") {
+              editObj.baseBaselinePt -= dyPct * baseViewport.height;
+            }
+            redrawLayer();
+          };
+
+          window.addEventListener("pointermove", onMove);
+          window.addEventListener("pointerup", onUp);
+        });
+      };
+
       const redrawLayer = () => {
         layer.innerHTML = "";
 
@@ -501,9 +551,10 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih hanya untuk item yang benar-benar diubah
+        // 2. Mask putih hanya untuk item yang benar-benar diubah atau digeser
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
-          if (editObj.newText === editObj.originalText) return;
+          const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
+          if (!isDirty) return;
           const maskEl = document.createElement("div");
           maskEl.className = "absolute z-10 bg-white pointer-events-none";
           maskEl.style.left = `${editObj.xPct * viewport.width - 2}px`;
@@ -513,7 +564,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(maskEl);
         });
 
-        // 3. Inline input polos tepat di tempatnya
+        // 3. Inline input polos + handle geser (tidak melebar ke kanan untuk angka < 4 karakter)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -533,22 +584,47 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const editObj = textEditsByPage[pageIndex][runId];
 
           if (editObj) {
+            const boxH = Math.max(14, editObj.hPct * viewport.height);
+            const origLeftPx = editObj.xPct * viewport.width;
+            const origW = editObj.wPct * viewport.width;
+            const origRightPx = origLeftPx + origW;
+            const boxW = Math.max(28, origW);
+            const finalLeftPx = editObj.isNumeric ? origRightPx - boxW : origLeftPx;
+            const finalTopPx = editObj.yPct * viewport.height;
+
+            const wrap = document.createElement("div");
+            wrap.style.left = `${finalLeftPx}px`;
+            wrap.style.top = `${finalTopPx}px`;
+            wrap.style.width = `${boxW}px`;
+            wrap.style.height = `${boxH}px`;
+            wrap.className = "absolute z-20 flex items-center";
+
+            const grip = document.createElement("span");
+            grip.title = "Tahan untuk geser posisi";
+            grip.textContent = "⋮";
+            grip.className =
+              "w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-slate-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing select-none";
+
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
             input.dataset.runId = runId;
             const pxFont = Math.max(8, editObj.fontSizePt * zoom);
-            const boxW = Math.max(24, editObj.wPct * viewport.width);
-            input.style.left = `${editObj.xPct * 100}%`;
-            input.style.top = `${editObj.yPct * 100}%`;
-            input.style.width = `${boxW}px`;
-            input.style.height = `${Math.max(14, editObj.hPct * viewport.height)}px`;
             input.style.fontSize = `${pxFont}px`;
-            input.className = `absolute z-20 bg-white/95 text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none ${
+            input.className = `w-full h-full bg-white/95 text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
-            input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
+            input.addEventListener("pointerdown", (ev) => {
+              ev.stopPropagation();
+              if (ev.altKey) {
+                editObj.moved = true;
+                attachDrag(grip, editObj, boxW, boxH, (l, t) => {
+                  wrap.style.left = `${l}px`;
+                  wrap.style.top = `${t}px`;
+                });
+              }
+            });
             input.addEventListener("click", (ev) => ev.stopPropagation());
             input.addEventListener("input", () => {
               editObj.newText = input.value;
@@ -563,7 +639,15 @@ async function renderAllPagesEditor(file, keepEdits = false) {
               }
             });
 
-            layer.appendChild(input);
+            editObj.moved = editObj.moved || false;
+            attachDrag(grip, editObj, boxW, boxH, (l, t) => {
+              editObj.moved = true;
+              wrap.style.left = `${l}px`;
+              wrap.style.top = `${t}px`;
+            });
+
+            wrap.append(grip, input);
+            layer.appendChild(wrap);
           } else {
             const btn = document.createElement("button");
             btn.type = "button";
@@ -588,6 +672,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
                 id: runId,
                 originalText: item.str,
                 newText: item.str,
+                moved: false,
                 xPct: leftPx / viewport.width,
                 yPct: topPx / viewport.height,
                 wPct: origWidthPx / viewport.width,
@@ -708,7 +793,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
         const edits = Object.values(textEditsByPage[pageIndex] || {});
         for (const e of edits) {
-          if (e.newText === e.originalText) continue;
+          if (e.newText === e.originalText && !e.moved) continue;
 
           const clean = e.newText.trim();
           const padX = 2.5;
@@ -797,7 +882,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
       const edits = Object.values(textEditsByPage[origIdx] || {});
       for (const e of edits) {
-        if (e.newText === e.originalText) continue;
+        if (e.newText === e.originalText && !e.moved) continue;
 
         const padX = 2.0;
         const padY = 2.0;
