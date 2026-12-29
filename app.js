@@ -25,6 +25,11 @@ const eraserHVal = document.getElementById("eraserHVal");
 const eraseExportModeEl = document.getElementById("eraseExportMode");
 const runEraseDownloadBtn = document.getElementById("runEraseDownload");
 
+const pdfToHtmlBtn = document.getElementById("pdfToHtmlBtn");
+const addHtmlRowBtn = document.getElementById("addHtmlRowBtn");
+const printHtmlBtn = document.getElementById("printHtmlBtn");
+const htmlDocContainer = document.getElementById("htmlDocContainer");
+
 let selectedFiles = [];
 let libsReady = false;
 let previewScale = 1.0;
@@ -178,6 +183,7 @@ clearBtn.addEventListener("click", () => {
   fileList.innerHTML = "";
   previewGrid.innerHTML = "";
   if (allPagesGrid) allPagesGrid.innerHTML = "";
+  if (htmlDocContainer) htmlDocContainer.innerHTML = '<p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>';
   statusBox.classList.add("hidden");
 });
 
@@ -396,7 +402,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Tanpa geser saat diklik, tanpa teks ganda, drag handle absolute)
+// Edit PDF (Inline presisi + drag handle)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -528,7 +534,6 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       const redrawLayer = () => {
         layer.innerHTML = "";
 
-        // 1. Eraser manual
         (erasersByPage[pageIndex] || []).forEach((m) => {
           const box = document.createElement("button");
           box.type = "button";
@@ -546,7 +551,6 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih di posisi ASLI hanya jika benar-benar diedit atau digeser
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const isDirty = editObj.newText !== editObj.originalText || editObj.moved;
           if (!isDirty) return;
@@ -560,7 +564,6 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(origMask);
         });
 
-        // 3. Inline input (posisi tetap sama persis dengan teks asli saat belum di-edit)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -941,5 +944,209 @@ runEraseDownloadBtn?.addEventListener("click", () =>
     setStatus("Selesai! PDF hasil edit terunduh.", "success");
   })
 );
+
+// HTML Editable (Draft Angka + Auto-Total)
+function parseNum(val) {
+  const n = Number(String(val || "").replace(/,/g, "").trim());
+  return Number.isFinite(n) ? n : 0;
+}
+
+function fmtNum(n, decimals = 2) {
+  return n.toLocaleString("en-US", {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals
+  });
+}
+
+function groupItemsToRows(items, viewportHeight) {
+  const mapped = items
+    .filter((it) => it.str && it.str.trim())
+    .map((it) => ({
+      str: it.str.trim(),
+      x: it.transform[4],
+      y: viewportHeight - it.transform[5]
+    }));
+
+  mapped.sort((a, b) => a.y - b.y || a.x - b.x);
+  const rows = [];
+  const yTol = 6;
+
+  for (const item of mapped) {
+    let row = rows.find((r) => Math.abs(r.y - item.y) <= yTol);
+    if (!row) {
+      row = { y: item.y, cells: [] };
+      rows.push(row);
+    }
+    row.cells.push(item);
+  }
+
+  return rows.map((r) => {
+    r.cells.sort((a, b) => a.x - b.x);
+    const merged = [];
+    for (const c of r.cells) {
+      const prev = merged[merged.length - 1];
+      if (prev && c.x - prev.endX < 14) {
+        prev.text += ` ${c.str}`;
+        prev.endX = Math.max(prev.endX, c.x + c.str.length * 5);
+      } else {
+        merged.push({ text: c.str, x: c.x, endX: c.x + c.str.length * 5 });
+      }
+    }
+    return merged.map((m) => m.text);
+  });
+}
+
+function recalcHtmlTable() {
+  const table = htmlDocContainer?.querySelector("table[data-editable-grid='1']");
+  if (!table) return;
+
+  let totalQty = 0;
+  let totalAmount = 0;
+
+  table.querySelectorAll("tbody tr[data-item-row='1']").forEach((tr) => {
+    const qtyCell = tr.querySelector("[data-col='qty']");
+    const priceCell = tr.querySelector("[data-col='price']");
+    const amtCell = tr.querySelector("[data-col='amount']");
+    if (!qtyCell || !priceCell || !amtCell) return;
+
+    const qty = parseNum(qtyCell.textContent);
+    const price = parseNum(priceCell.textContent);
+    const amt = qty * price;
+
+    amtCell.textContent = fmtNum(amt, 2);
+    totalQty += qty;
+    totalAmount += amt;
+  });
+
+  const sumQtyEl = table.querySelector("[data-sum='qty']");
+  const sumAmtEl = table.querySelector("[data-sum='amount']");
+  if (sumQtyEl) sumQtyEl.textContent = String(Math.round(totalQty));
+  if (sumAmtEl) sumAmtEl.textContent = fmtNum(totalAmount, 2);
+}
+
+pdfToHtmlBtn?.addEventListener("click", async () => {
+  if (!selectedFiles[0] || !window.pdfjsLib) {
+    setStatus("Upload PDF terlebih dahulu.", "error");
+    return;
+  }
+
+  setStatus("Mengonversi PDF ke tabel HTML editable...", "info");
+  const buf = await selectedFiles[0].arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
+
+  const sections = [];
+  for (let p = 1; p <= pdf.numPages; p++) {
+    const page = await pdf.getPage(p);
+    const vp = page.getViewport({ scale: 1 });
+    const tc = await page.getTextContent();
+    const rows = groupItemsToRows(tc.items, vp.height);
+
+    const bodyHtml = rows
+      .map((cols) => {
+        const isNumericLast3 =
+          cols.length >= 3 &&
+          /^[\d,]+(\.\d+)?$/.test(cols[cols.length - 3]) &&
+          /^[\d,]+(\.\d+)?$/.test(cols[cols.length - 2]);
+
+        if (isNumericLast3) {
+          const qty = cols[cols.length - 3];
+          const price = cols[cols.length - 2];
+          const amt = cols[cols.length - 1];
+          const desc = cols.slice(0, -3).join(" ");
+          return `
+            <tr data-item-row="1" class="border-b border-slate-300">
+              <td contenteditable="true" class="p-1.5 text-xs">${desc}</td>
+              <td contenteditable="true" data-col="qty" class="p-1.5 text-xs text-right tabular-nums">${qty}</td>
+              <td contenteditable="true" data-col="price" class="p-1.5 text-xs text-right tabular-nums">${price}</td>
+              <td contenteditable="true" data-col="amount" class="p-1.5 text-xs text-right tabular-nums font-medium">${amt}</td>
+            </tr>
+          `;
+        }
+
+        const tds = cols.map((c) => `<td contenteditable="true" class="p-1.5 text-xs">${c}</td>`).join("");
+        return `<tr class="border-b border-slate-200">${tds}</tr>`;
+      })
+      .join("");
+
+    sections.push(`
+      <div class="mb-6 page-break-after">
+        <div class="text-xs font-semibold text-slate-500 mb-2">Halaman ${p}</div>
+        <table data-editable-grid="1" class="w-full border-collapse border border-slate-400">
+          <thead>
+            <tr class="bg-slate-100 border-b border-slate-400 text-xs">
+              <th class="p-1.5 text-left border-r border-slate-300">Item / Description</th>
+              <th class="p-1.5 text-right border-r border-slate-300 w-24">QTY COVER</th>
+              <th class="p-1.5 text-right border-r border-slate-300 w-28">Unit Price</th>
+              <th class="p-1.5 text-right w-32">Amount</th>
+            </tr>
+          </thead>
+          <tbody>${bodyHtml}</tbody>
+          <tfoot>
+            <tr class="bg-slate-50 font-semibold text-xs border-t-2 border-slate-400">
+              <td class="p-1.5 text-right">Total</td>
+              <td data-sum="qty" class="p-1.5 text-right tabular-nums">0</td>
+              <td class="p-1.5 text-right">-</td>
+              <td data-sum="amount" class="p-1.5 text-right tabular-nums">0.00</td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+    `);
+  }
+
+  htmlDocContainer.innerHTML = sections.join("");
+  recalcHtmlTable();
+  setStatus("Selesai! Klik angka di tabel untuk mengedit, Amount & Total otomatis terhitung.", "success");
+});
+
+htmlDocContainer?.addEventListener("input", (ev) => {
+  if (ev.target.closest("[data-editable-grid='1']")) {
+    recalcHtmlTable();
+  }
+});
+
+addHtmlRowBtn?.addEventListener("click", () => {
+  const tbody = htmlDocContainer?.querySelector("table[data-editable-grid='1'] tbody");
+  if (!tbody) return;
+  const tr = document.createElement("tr");
+  tr.setAttribute("data-item-row", "1");
+  tr.className = "border-b border-slate-300";
+  tr.innerHTML = `
+    <td contenteditable="true" class="p-1.5 text-xs">Item baru</td>
+    <td contenteditable="true" data-col="qty" class="p-1.5 text-xs text-right tabular-nums">0</td>
+    <td contenteditable="true" data-col="price" class="p-1.5 text-xs text-right tabular-nums">0.00</td>
+    <td contenteditable="true" data-col="amount" class="p-1.5 text-xs text-right tabular-nums font-medium">0.00</td>
+  `;
+  tbody.appendChild(tr);
+  recalcHtmlTable();
+});
+
+printHtmlBtn?.addEventListener("click", () => {
+  const content = htmlDocContainer?.innerHTML;
+  if (!content) return;
+  const win = window.open("", "_blank");
+  if (!win) return;
+  win.document.write(`
+    <!doctype html>
+    <html>
+      <head>
+        <title>Export HTML</title>
+        <style>
+          body { font-family: Arial, sans-serif; margin: 24px; color: #0f172a; }
+          table { width: 100%; border-collapse: collapse; }
+          th, td { border: 1px solid #475569; padding: 6px 8px; font-size: 12px; }
+          th { background: #f1f5f9; }
+          .text-right { text-align: right; }
+          .tabular-nums { font-variant-numeric: tabular-nums; }
+          @media print { .page-break-after { page-break-after: always; } }
+        </style>
+      </head>
+      <body>${content}</body>
+    </html>
+  `);
+  win.document.close();
+  win.focus();
+  win.print();
+});
 
 initLibraries();

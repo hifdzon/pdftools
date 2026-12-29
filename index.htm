@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF & Draft Editor</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen p-4 md:p-6">
+  <div class="max-w-6xl mx-auto space-y-5">
+    <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 pb-4">
+      <div>
+        <h1 class="text-xl font-semibold text-white">PDF Tool & HTML Draft Editor</h1>
+        <p class="text-xs text-slate-400">Merge, Split, Rotate, Edit Inline PDF, atau konversi ke Tabel HTML editable.</p>
+      </div>
+      <span id="libStatus" class="text-xs px-2.5 py-1 rounded bg-amber-500/15 text-amber-300 border border-amber-500/30">
+        Memuat Library...
+      </span>
+    </div>
+
+    <!-- Upload -->
+    <div id="dropZone" class="border-2 border-dashed border-slate-700 rounded-xl p-5 bg-slate-950/60 text-center space-y-3">
+      <input id="fileInput" type="file" accept="application/pdf,.pdf" multiple class="hidden" />
+      <p class="text-sm text-slate-300">Drop file PDF di sini atau pilih manual</p>
+      <div class="flex items-center justify-center gap-2">
+        <button id="pickBtn" type="button" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-medium">
+          Pilih PDF
+        </button>
+        <button id="clearBtn" type="button" class="px-4 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-sm">
+          Bersihkan
+        </button>
+      </div>
+      <ul id="fileList" class="text-left text-xs space-y-1.5 max-w-2xl mx-auto"></ul>
+    </div>
+
+    <!-- Status -->
+    <div id="statusBox" class="hidden border rounded-xl px-4 py-2.5 text-xs"></div>
+
+    <!-- Tabs -->
+    <div class="flex flex-wrap gap-2">
+      <button type="button" data-tab="organize" class="tab-btn px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">
+        Merge / Split / Rotate
+      </button>
+      <button type="button" data-tab="edit" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
+        Edit PDF (Overlay/Flat)
+      </button>
+      <button type="button" data-tab="html" class="tab-btn px-4 py-2 rounded-lg bg-slate-800 text-slate-300 hover:bg-slate-700 text-sm font-medium">
+        HTML Editable (Draft)
+      </button>
+    </div>
+
+    <!-- Panel Organize -->
+    <section id="panel-organize" class="tool-panel bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4">
+      <div class="flex flex-wrap items-center gap-2">
+        <button id="runMerge" type="button" class="px-3.5 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">
+          Merge PDF
+        </button>
+        <input id="pageRanges" type="text" placeholder="Halaman split, misal: 1,3-5" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs w-48" />
+        <button id="runSplit" type="button" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium">
+          Split / Extract
+        </button>
+        <select id="rotateAngle" class="px-3 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs">
+          <option value="90">90°</option>
+          <option value="180">180°</option>
+          <option value="270">270°</option>
+        </select>
+        <button id="runRotate" type="button" class="px-3.5 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 text-white text-xs font-medium">
+          Rotate
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2 text-xs">
+        <button id="previewZoomOut" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">-</button>
+        <span id="previewZoomLabel" class="text-slate-300">100%</span>
+        <button id="previewZoomIn" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">+</button>
+      </div>
+      <div id="previewGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+    </section>
+
+    <!-- Panel Edit PDF -->
+    <section id="panel-edit" class="tool-panel hidden bg-slate-950 border border-slate-800 rounded-xl p-4 space-y-4">
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <select id="editToolMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+          <option value="text">Mode: Edit Teks</option>
+          <option value="erase">Mode: Eraser</option>
+        </select>
+        <select id="editZoom" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+          <option value="1.15">Zoom 115%</option>
+          <option value="1.35" selected>Zoom 135%</option>
+          <option value="1.6">Zoom 160%</option>
+        </select>
+        <button id="toggleTextBoxesBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700">
+          Sorot Area Teks: ON
+        </button>
+        <label class="flex items-center gap-1.5">
+          <span>Eraser W:</span>
+          <input id="eraserW" type="range" min="30" max="260" value="110" />
+          <span id="eraserWVal">110px</span>
+        </label>
+        <label class="flex items-center gap-1.5">
+          <span>H:</span>
+          <input id="eraserH" type="range" min="12" max="100" value="22" />
+          <span id="eraserHVal">22px</span>
+        </label>
+        <select id="eraseExportMode" class="px-2.5 py-1.5 rounded-lg bg-slate-900 border border-slate-700">
+          <option value="flatten">Export: Flatten Gambar</option>
+          <option value="overlay">Export: Overlay Vector</option>
+        </select>
+        <button id="runEraseDownload" type="button" class="px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-medium">
+          Download Hasil Edit
+        </button>
+      </div>
+      <div id="allPagesGrid" class="space-y-4"></div>
+    </section>
+
+    <!-- Panel HTML Editable -->
+    <section id="panel-html" class="tool-panel hidden space-y-3 bg-slate-950 border border-slate-800 rounded-xl p-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="text-sm font-medium text-slate-200">Mode HTML Editable (Draft Angka)</div>
+        <div class="flex items-center gap-2">
+          <button id="pdfToHtmlBtn" type="button" class="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-medium">
+            PDF → HTML Editable
+          </button>
+          <button id="addHtmlRowBtn" type="button" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs">
+            + Baris
+          </button>
+          <button id="printHtmlBtn" type="button" class="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium">
+            Print / Save PDF
+          </button>
+        </div>
+      </div>
+
+      <div id="htmlDocContainer" class="bg-white text-slate-900 rounded-lg p-6 overflow-x-auto">
+        <p class="text-xs text-slate-500">Upload PDF lalu klik "PDF → HTML Editable".</p>
+      </div>
+    </section>
+  </div>
+
+  <script src="./app.js"></script>
+</body>
+</html>
