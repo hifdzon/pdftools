@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline presisi + drag handle)
+// Edit PDF (Satu sumber koordinat, anti duplikat/tumpuk, drag saat tahan handle/Alt)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -546,23 +546,19 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           layer.appendChild(box);
         });
 
-        // 2. Mask putih inset untuk item yang diubah/digeser (tidak memotong garis tabel)
+        // 2. Mask putih di posisi ASLI (sebelum digeser) agar teks lama hilang bersih
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           if (editObj.newText === editObj.originalText && !editObj.moved) return;
-          const maskEl = document.createElement("div");
-          maskEl.className = "absolute z-10 bg-white pointer-events-none";
-          const left = editObj.xPct * viewport.width + 1;
-          const top = editObj.yPct * viewport.height + 1;
-          const width = Math.max(4, editObj.wPct * viewport.width - 2);
-          const height = Math.max(4, editObj.hPct * viewport.height - 2);
-          maskEl.style.left = `${left}px`;
-          maskEl.style.top = `${top}px`;
-          maskEl.style.width = `${width}px`;
-          maskEl.style.height = `${height}px`;
-          layer.appendChild(maskEl);
+          const origMask = document.createElement("div");
+          origMask.className = "absolute z-10 bg-white pointer-events-none";
+          origMask.style.left = `${editObj.origXPct * viewport.width + 1}px`;
+          origMask.style.top = `${editObj.origYPct * viewport.height + 1}px`;
+          origMask.style.width = `${Math.max(4, editObj.wPct * viewport.width - 2)}px`;
+          origMask.style.height = `${Math.max(4, editObj.hPct * viewport.height - 2)}px`;
+          layer.appendChild(origMask);
         });
 
-        // 3. Inline input polos
+        // 3. Inline input polos + grip geser (muncul saat hover/fokus)
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
@@ -583,25 +579,23 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
           if (editObj) {
             const boxH = Math.max(14, editObj.hPct * viewport.height);
-            const origLeftPx = editObj.xPct * viewport.width;
             const origW = editObj.wPct * viewport.width;
-            const origRightPx = origLeftPx + origW;
-            const boxW = Math.max(28, origW);
-            const finalLeftPx = editObj.isNumeric ? origRightPx - boxW : origLeftPx;
-            const finalTopPx = editObj.yPct * viewport.height;
+            const boxW = Math.max(24, origW);
+            const curLeftPx = editObj.xPct * viewport.width;
+            const curTopPx = editObj.yPct * viewport.height;
 
             const wrap = document.createElement("div");
-            wrap.style.left = `${finalLeftPx}px`;
-            wrap.style.top = `${finalTopPx}px`;
+            wrap.style.left = `${curLeftPx}px`;
+            wrap.style.top = `${curTopPx}px`;
             wrap.style.width = `${boxW}px`;
             wrap.style.height = `${boxH}px`;
-            wrap.className = "absolute z-20 flex items-center";
+            wrap.className = "group absolute z-20 flex items-center";
 
             const grip = document.createElement("span");
             grip.title = "Tahan untuk geser posisi";
             grip.textContent = "⋮";
             grip.className =
-              "w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-slate-400 hover:text-indigo-600 cursor-grab active:cursor-grabbing select-none";
+              "opacity-0 group-hover:opacity-100 focus-within:opacity-100 -ml-2.5 w-2.5 h-full shrink-0 flex items-center justify-center text-[10px] text-indigo-500 cursor-grab active:cursor-grabbing select-none";
 
             const input = document.createElement("input");
             input.type = "text";
@@ -663,13 +657,17 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             btn.addEventListener("click", (ev) => {
               if (deletedPages.has(pageIndex) || editToolModeEl?.value === "erase") return;
               ev.stopPropagation();
+              const xPct = leftPx / viewport.width;
+              const yPct = topPx / viewport.height;
               textEditsByPage[pageIndex][runId] = {
                 id: runId,
                 originalText: item.str,
                 newText: item.str,
                 moved: false,
-                xPct: leftPx / viewport.width,
-                yPct: topPx / viewport.height,
+                origXPct: xPct,
+                origYPct: yPct,
+                xPct,
+                yPct,
                 wPct: origWidthPx / viewport.width,
                 hPct: Math.max(0.015, fontHeight / viewport.height),
                 baseLeftPt,
@@ -791,20 +789,28 @@ runEraseDownloadBtn?.addEventListener("click", () =>
           if (e.newText === e.originalText && !e.moved) continue;
 
           const clean = e.newText.trim();
-          const mx = e.xPct * tempCanvas.width + 1.5;
-          const my = e.yPct * tempCanvas.height + 1.5;
-          const mw = Math.max(6, e.wPct * tempCanvas.width - 3);
-          const mh = Math.max(6, e.hPct * tempCanvas.height - 3);
+          const mh = Math.max(6, e.hPct * tempCanvas.height - 2);
 
-          ctx.save();
+          // Tutup posisi lama
           ctx.fillStyle = "#ffffff";
+          ctx.fillRect(
+            e.origXPct * tempCanvas.width + 0.5,
+            e.origYPct * tempCanvas.height + 0.5,
+            Math.max(6, e.wPct * tempCanvas.width - 1),
+            mh
+          );
+
+          // Tutup posisi baru (jika digeser)
+          const mx = e.xPct * tempCanvas.width + 0.5;
+          const my = e.yPct * tempCanvas.height + 0.5;
+          const mw = Math.max(6, e.wPct * tempCanvas.width - 1);
           ctx.fillRect(mx, my, mw, mh);
 
           if (clean) {
             let px = Math.max(9, e.fontSizePt * scale);
             ctx.font = `${px}px Helvetica, Arial, sans-serif`;
             const measuredW = ctx.measureText(clean).width;
-            const maxAllowedW = Math.max(10, mw - 4);
+            const maxAllowedW = Math.max(10, mw - 3);
             if (measuredW > maxAllowedW) {
               px = Math.max(7, px * (maxAllowedW / measuredW));
               ctx.font = `${px}px Helvetica, Arial, sans-serif`;
@@ -816,13 +822,12 @@ runEraseDownloadBtn?.addEventListener("click", () =>
 
             if (e.isNumeric) {
               ctx.textAlign = "right";
-              ctx.fillText(clean, mx + mw - 2, baselineY);
+              ctx.fillText(clean, mx + mw - 1.5, baselineY);
             } else {
               ctx.textAlign = "left";
-              ctx.fillText(clean, mx + 2, baselineY);
+              ctx.fillText(clean, mx + 1.5, baselineY);
             }
           }
-          ctx.restore();
         }
 
         const dataUrl = tempCanvas.toDataURL("image/jpeg", 0.94);
@@ -875,11 +880,21 @@ runEraseDownloadBtn?.addEventListener("click", () =>
       for (const e of edits) {
         if (e.newText === e.originalText && !e.moved) continue;
 
-        const boxX = e.xPct * width + 1;
-        const boxW = Math.max(6, e.wPct * width - 2);
         const boxH = Math.max(6, e.hPct * height - 2);
-        const boxY = height - (e.yPct + e.hPct) * height + 1;
+        const boxW = Math.max(6, e.wPct * width - 2);
 
+        // Tutup posisi lama
+        page.drawRectangle({
+          x: e.origXPct * width + 1,
+          y: height - (e.origYPct + e.hPct) * height + 1,
+          width: boxW,
+          height: boxH,
+          color: rgb(1, 1, 1)
+        });
+
+        // Tutup posisi baru
+        const boxX = e.xPct * width + 1;
+        const boxY = height - (e.yPct + e.hPct) * height + 1;
         page.drawRectangle({
           x: boxX,
           y: boxY,
