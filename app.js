@@ -396,7 +396,7 @@ runRotateBtn.addEventListener("click", () =>
   })
 );
 
-// Edit PDF (Inline polos seperti Adobe PDF: tanpa border, tanpa popup, tanpa geser)
+// Edit PDF (Inline polos seperti Adobe PDF: klik langsung aktif, tanpa popup, tanpa geser)
 eraserWEl?.addEventListener("input", () => {
   eraserWVal.textContent = `${eraserWEl.value}px`;
 });
@@ -467,7 +467,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
       header.append(title, actions);
 
       const stage = document.createElement("div");
-      stage.className = "relative select-none overflow-hidden rounded border border-slate-800 bg-white inline-block";
+      stage.className = "relative select-none rounded border border-slate-800 bg-white inline-block";
 
       const canvas = document.createElement("canvas");
       canvas.width = viewport.width;
@@ -488,7 +488,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
           const box = document.createElement("button");
           box.type = "button";
           box.title = "Klik untuk hapus eraser";
-          box.className = "absolute bg-white/95 border border-rose-400/70 hover:border-rose-600";
+          box.className = "absolute z-10 bg-white/95 border border-rose-400/70 hover:border-rose-600";
           box.style.left = `${m.xPct * 100}%`;
           box.style.top = `${m.yPct * 100}%`;
           box.style.width = `${m.wPct * 100}%`;
@@ -504,7 +504,7 @@ async function renderAllPagesEditor(file, keepEdits = false) {
         // 2. Mask putih inset (tidak menimpa border tabel)
         Object.values(textEditsByPage[pageIndex]).forEach((editObj) => {
           const maskEl = document.createElement("div");
-          maskEl.className = "absolute bg-white pointer-events-none";
+          maskEl.className = "absolute z-10 bg-white pointer-events-none";
           maskEl.style.left = `${editObj.xPct * 100}%`;
           maskEl.style.top = `${editObj.yPct * 100}%`;
           maskEl.style.width = `${editObj.wPct * 100}%`;
@@ -516,8 +516,8 @@ async function renderAllPagesEditor(file, keepEdits = false) {
         textContent.items.forEach((item, idx) => {
           if (!item.str || !item.str.trim()) return;
           const tx = window.pdfjsLib.Util.transform(viewport.transform, item.transform);
-          const fontHeight = Math.max(8, Math.hypot(tx[2], tx[3]));
-          const widthPx = Math.max(18, (item.width || item.str.length * fontHeight * 0.52) * zoom);
+          const fontHeight = Math.max(9, Math.hypot(tx[2], tx[3]));
+          const widthPx = Math.max(16, (item.width || item.str.length * fontHeight * 0.52) * zoom);
           const leftPx = tx[4];
           const topPx = tx[5] - fontHeight;
 
@@ -532,16 +532,18 @@ async function renderAllPagesEditor(file, keepEdits = false) {
             const input = document.createElement("input");
             input.type = "text";
             input.value = editObj.newText;
+            input.dataset.runId = runId;
             const pxFont = Math.max(8, editObj.fontSizePt * zoom);
             input.style.left = `${editObj.xPct * 100}%`;
             input.style.top = `${editObj.yPct * 100}%`;
-            input.style.width = `${Math.max(20, editObj.wPct * viewport.width)}px`;
-            input.style.height = `${Math.max(12, editObj.hPct * viewport.height)}px`;
+            input.style.width = `${Math.max(24, editObj.wPct * viewport.width)}px`;
+            input.style.height = `${Math.max(14, editObj.hPct * viewport.height)}px`;
             input.style.fontSize = `${pxFont}px`;
-            input.className = `absolute bg-transparent text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none ${
+            input.className = `absolute z-20 bg-white text-slate-950 font-medium p-0 m-0 border-0 leading-none focus:outline-none focus:ring-1 focus:ring-indigo-500/70 ${
               editObj.isNumeric ? "text-right" : "text-left"
             }`;
 
+            input.addEventListener("pointerdown", (ev) => ev.stopPropagation());
             input.addEventListener("click", (ev) => ev.stopPropagation());
             input.addEventListener("input", () => {
               editObj.newText = input.value;
@@ -558,19 +560,22 @@ async function renderAllPagesEditor(file, keepEdits = false) {
 
             layer.appendChild(input);
           } else {
-            const slot = document.createElement("div");
-            slot.style.left = `${(leftPx / viewport.width) * 100}%`;
-            slot.style.top = `${(topPx / viewport.height) * 100}%`;
-            slot.style.width = `${(widthPx / viewport.width) * 100}%`;
-            slot.style.minHeight = `${(fontHeight / viewport.height) * 100}%`;
-            slot.className = "absolute flex items-center";
-
             const btn = document.createElement("button");
             btn.type = "button";
             btn.title = item.str;
+            btn.style.left = `${(leftPx / viewport.width) * 100}%`;
+            btn.style.top = `${(topPx / viewport.height) * 100}%`;
+            btn.style.width = `${(widthPx / viewport.width) * 100}%`;
+            btn.style.height = `${Math.max(14, fontHeight)}px`;
             btn.className = highlightTextBoxes
-              ? "w-full h-full bg-transparent hover:bg-indigo-500/15 cursor-text"
-              : "w-full h-full bg-transparent cursor-text";
+              ? "absolute z-10 bg-transparent hover:bg-indigo-500/15 cursor-text p-0 m-0 border-0"
+              : "absolute z-10 bg-transparent cursor-text p-0 m-0 border-0";
+
+            btn.addEventListener("pointerdown", (ev) => {
+              if (deletedPages.has(pageIndex) || editToolModeEl?.value === "erase") return;
+              ev.stopPropagation();
+            });
+
             btn.addEventListener("click", (ev) => {
               if (deletedPages.has(pageIndex) || editToolModeEl?.value === "erase") return;
               ev.stopPropagation();
@@ -587,15 +592,13 @@ async function renderAllPagesEditor(file, keepEdits = false) {
                 isNumeric: /^[\d.,$+\-\s]+$/.test(item.str.trim())
               };
               redrawLayer();
-              const inputs = layer.querySelectorAll("input");
-              const lastInput = inputs[inputs.length - 1];
-              if (lastInput) {
-                lastInput.focus();
-                lastInput.select();
+              const target = layer.querySelector(`input[data-run-id="${CSS.escape(runId)}"]`);
+              if (target) {
+                target.focus();
+                target.select();
               }
             });
-            slot.appendChild(btn);
-            layer.appendChild(slot);
+            layer.appendChild(btn);
           }
         });
       };
