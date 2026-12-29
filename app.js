@@ -28,6 +28,7 @@ const runEraseDownloadBtn = document.getElementById("runEraseDownload");
 const pdfToHtmlBtn = document.getElementById("pdfToHtmlBtn");
 const htmlCoverModeEl = document.getElementById("htmlCoverMode");
 const toggleHtmlCoverBtn = document.getElementById("toggleHtmlCoverBtn");
+const editHtmlLayoutBtn = document.getElementById("editHtmlLayoutBtn");
 const resetHtmlPageBtn = document.getElementById("resetHtmlPageBtn");
 const addHtmlRowBtn = document.getElementById("addHtmlRowBtn");
 const printHtmlBtn = document.getElementById("printHtmlBtn");
@@ -38,6 +39,7 @@ let libsReady = false;
 let previewScale = 1.0;
 let highlightTextBoxes = true;
 let htmlCoverVisible = true;
+let htmlLayoutMode = false;
 
 let erasePdfProxy = null;
 let deletedPages = new Set();
@@ -647,7 +649,7 @@ runEraseDownloadBtn?.addEventListener("click", () =>
   })
 );
 
-// HTML Editable (Panjang & Tinggi Cover Fleksibel + Safe Margin Border)
+// HTML Editable (Bisa Digeser X/Y + Bisa Di-resize Panjang/Pendek/Tinggi)
 function parseNum(val) {
   const n = Number(String(val || "").replace(/,/g, "").trim());
   return Number.isFinite(n) ? n : 0;
@@ -660,40 +662,6 @@ function fmtNum(n, decimals = 2) {
   });
 }
 
-function detectColumnBounds(items, viewport, scale) {
-  const headers = [];
-  items.forEach((it) => {
-    const s = (it.str || "").trim().toUpperCase();
-    if (!s) return;
-    const tx = window.pdfjsLib.Util.transform(viewport.transform, it.transform);
-    const left = tx[4];
-    const width = Math.max(12, (it.width || s.length * 6) * scale);
-    if (
-      s.includes("QTY") ||
-      s.includes("UNIT") ||
-      s.includes("PRICE") ||
-      s.includes("AMOUNT") ||
-      s.includes("PROD") ||
-      s.includes("DESCRIPTION") ||
-      s.includes("PO") ||
-      s.includes("DO")
-    ) {
-      headers.push({ s, left, right: left + width });
-    }
-  });
-
-  const findCol = (key) => headers.find((h) => h.s.includes(key));
-  const qtyH = findCol("QTY");
-  const priceH = findCol("PRICE") || findCol("UNIT");
-  const amtH = findCol("AMOUNT");
-
-  const bounds = {};
-  if (qtyH) bounds.qty = { minX: qtyH.left - 34, maxX: priceH ? priceH.left - 6 : qtyH.right + 12 };
-  if (priceH) bounds.price = { minX: qtyH ? qtyH.right + 4 : priceH.left - 24, maxX: amtH ? amtH.left - 6 : priceH.right + 14 };
-  if (amtH) bounds.amount = { minX: priceH ? priceH.right + 4 : amtH.left - 42, maxX: Math.min(viewport.width - 4, amtH.right + 18) };
-  return bounds;
-}
-
 function mergeNearbyTextItems(items, viewport, scale) {
   const mapped = items
     .filter((it) => it.str && it.str.trim())
@@ -702,13 +670,13 @@ function mergeNearbyTextItems(items, viewport, scale) {
       const fontSize = Math.max(8, Math.hypot(tx[2], tx[3]));
       const left = tx[4];
       const top = tx[5] - fontSize;
-      const width = Math.max(12, (it.width || it.str.length * fontSize * 0.5) * scale);
+      const width = Math.max(14, (it.width || it.str.length * fontSize * 0.5) * scale);
       return {
         str: it.str.trim(),
         left,
         top,
         right: left + width,
-        height: Math.max(12, fontSize * 1.25),
+        height: Math.max(13, fontSize * 1.25),
         fontSize
       };
     });
@@ -733,118 +701,179 @@ function mergeNearbyTextItems(items, viewport, scale) {
   return merged;
 }
 
-function getCoverConfig(mode, isNum, role, fontSize) {
-  const basePadY = Math.max(1.5, Math.min(4, fontSize * 0.18));
-  if (mode === "wide") {
-    return { padX: isNum ? 6 : 2.5, padY: basePadY + 1, expandLeft: isNum ? 16 : 8, borderSafe: 2 };
-  }
-  if (mode === "slim") {
-    return { padX: isNum ? 3 : 1.5, padY: basePadY * 0.7, expandLeft: isNum ? 6 : 3, borderSafe: 1.5 };
-  }
-  const isAmount = role === "amount";
-  return {
-    padX: isAmount ? 6 : isNum ? 5 : 2,
-    padY: basePadY,
-    expandLeft: isAmount ? 14 : isNum ? 10 : 4,
-    borderSafe: 2
-  };
+function applyEntryLayout(entry) {
+  const { wrap, mask, box, handleMove, handleResizeL, handleResizeR, handleResizeB, state } = entry;
+  const x = Math.max(0, Math.min(state.pageWidth - 20, state.x));
+  const y = Math.max(0, Math.min(state.pageHeight - 14, state.y));
+  const w = Math.max(22, Math.min(state.pageWidth - x, state.w));
+  const h = Math.max(14, Math.min(state.pageHeight - y, state.h));
+  state.x = x;
+  state.y = y;
+  state.w = w;
+  state.h = h;
+
+  mask.style.left = `${x}px`;
+  mask.style.top = `${y}px`;
+  mask.style.width = `${w}px`;
+  mask.style.height = `${h}px`;
+  mask.style.background = htmlCoverVisible ? "#ffffff" : "transparent";
+
+  wrap.style.left = `${x}px`;
+  wrap.style.top = `${y}px`;
+  wrap.style.width = `${w}px`;
+  wrap.style.height = `${h}px`;
+
+  box.style.color = htmlCoverVisible ? "#0f172a" : "transparent";
+  box.style.textAlign = state.isNum ? "right" : "left";
+  box.contentEditable = htmlLayoutMode ? "false" : "true";
+
+  const showHandles = htmlLayoutMode ? "flex" : "none";
+  handleMove.style.display = showHandles;
+  handleResizeL.style.display = showHandles;
+  handleResizeR.style.display = showHandles;
+  handleResizeB.style.display = showHandles;
+
+  wrap.classList.toggle("ring-1", htmlLayoutMode);
+  wrap.classList.toggle("ring-indigo-500", htmlLayoutMode);
+  wrap.classList.toggle("bg-indigo-500/5", htmlLayoutMode);
 }
 
-function syncBoxAndMask(entry, mode) {
-  const { box, mask, pageWidth, origLeft, origTop, origWidth, origHeight, fontSize, isNum, role, initialText, colBound } = entry;
-  const cfg = getCoverConfig(mode, isNum, role, fontSize);
-  const currentText = (box.textContent || "").trim();
-  const isDirty = currentText !== initialText.trim();
+function bindDragAndResize(entry) {
+  const startPointerAction = (mode, ev) => {
+    if (!htmlLayoutMode) return;
+    ev.preventDefault();
+    ev.stopPropagation();
 
-  const measurer = syncBoxAndMask._canvas || (syncBoxAndMask._canvas = document.createElement("canvas"));
-  const mctx = measurer.getContext("2d");
-  mctx.font = `${fontSize}px Helvetica, Arial, sans-serif`;
-  const textPx = Math.max(origWidth, mctx.measureText(currentText || " ").width + 6);
+    const startX = ev.clientX;
+    const startY = ev.clientY;
+    const s0 = { ...entry.state };
 
-  // Tinggi fleksibel berdasarkan fontSize + konten aktual (jika multi-baris)
-  const contentHeight = Math.max(origHeight, fontSize * 1.28, box.scrollHeight || 0);
-  const flexHeight = Math.max(12, contentHeight + cfg.padY * 2);
-  const boxTop = origTop - cfg.padY;
+    const onMove = (moveEv) => {
+      const dx = moveEv.clientX - startX;
+      const dy = moveEv.clientY - startY;
 
-  if (isNum) {
-    const maxRight = colBound ? colBound.maxX - cfg.borderSafe : Math.min(pageWidth - cfg.borderSafe, origLeft + origWidth);
-    const minLeft = colBound ? colBound.minX + cfg.borderSafe : cfg.borderSafe;
-    const rightAnchor = Math.max(minLeft + 14, Math.min(maxRight, origLeft + origWidth));
+      if (mode === "move") {
+        entry.state.x = s0.x + dx;
+        entry.state.y = s0.y + dy;
+      } else if (mode === "resizeR") {
+        entry.state.w = s0.w + dx;
+      } else if (mode === "resizeL") {
+        const nextX = s0.x + dx;
+        const delta = nextX - s0.x;
+        entry.state.x = nextX;
+        entry.state.w = s0.w - delta;
+      } else if (mode === "resizeB") {
+        entry.state.h = s0.h + dy;
+      }
+      applyEntryLayout(entry);
+    };
 
-    // Panjang fleksibel (dijepit di dalam kolom)
-    const desiredBoxW = isDirty ? Math.max(origWidth, textPx + 4) : Math.max(origWidth, textPx * 0.9);
-    const boxWidth = Math.min(rightAnchor - minLeft, desiredBoxW);
+    const onUp = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+    };
 
-    box.style.left = "auto";
-    box.style.right = `${Math.max(cfg.borderSafe, pageWidth - rightAnchor)}px`;
-    box.style.top = `${boxTop}px`;
-    box.style.width = `${boxWidth}px`;
-    box.style.minHeight = `${flexHeight}px`;
-    box.style.height = "auto";
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+  };
 
-    // Mask fleksibel dengan safe margin dari garis border kanan/kiri
-    const maskRight = Math.max(cfg.borderSafe, pageWidth - (rightAnchor - 0.5));
-    const desiredMaskW = Math.max(origWidth + cfg.padX * 2, textPx + cfg.expandLeft);
-    const maskWidth = Math.min(rightAnchor - minLeft, desiredMaskW);
-
-    mask.style.left = "auto";
-    mask.style.right = `${maskRight}px`;
-    mask.style.top = `${boxTop - 0.5}px`;
-    mask.style.width = `${maskWidth}px`;
-    mask.style.height = `${flexHeight + 1}px`;
-  } else {
-    const minLeft = colBound ? colBound.minX + cfg.borderSafe : cfg.borderSafe;
-    const maxRight = colBound ? colBound.maxX - cfg.borderSafe : pageWidth - cfg.borderSafe;
-    const boxLeft = Math.max(minLeft, origLeft - 1);
-    const desiredBoxW = isDirty ? Math.max(origWidth, textPx + 4) : origWidth;
-    const boxWidth = Math.min(maxRight - boxLeft, desiredBoxW);
-
-    box.style.right = "auto";
-    box.style.left = `${boxLeft}px`;
-    box.style.top = `${boxTop}px`;
-    box.style.width = `${boxWidth}px`;
-    box.style.minHeight = `${flexHeight}px`;
-    box.style.height = "auto";
-
-    const maskLeft = Math.max(minLeft, boxLeft - 0.5);
-    const desiredMaskW = isDirty ? Math.max(origWidth + cfg.padX, boxWidth + cfg.expandLeft) : Math.max(4, origWidth + cfg.padX);
-    const maskWidth = Math.min(maxRight - maskLeft, desiredMaskW);
-
-    mask.style.right = "auto";
-    mask.style.left = `${maskLeft}px`;
-    mask.style.top = `${boxTop - 0.5}px`;
-    mask.style.width = `${maskWidth}px`;
-    mask.style.height = `${flexHeight + 1}px`;
-  }
-
-  if (!htmlCoverVisible) {
-    mask.style.background = "transparent";
-    box.style.color = "transparent";
-  } else {
-    mask.style.background = "#ffffff";
-    box.style.color = "#0f172a";
-  }
+  entry.handleMove.addEventListener("pointerdown", (ev) => startPointerAction("move", ev));
+  entry.handleResizeR.addEventListener("pointerdown", (ev) => startPointerAction("resizeR", ev));
+  entry.handleResizeL.addEventListener("pointerdown", (ev) => startPointerAction("resizeL", ev));
+  entry.handleResizeB.addEventListener("pointerdown", (ev) => startPointerAction("resizeB", ev));
 }
 
 function recalcTemplateTotals(pageEl) {
   if (!pageEl || !pageEl._entries) return;
   const entries = pageEl._entries;
-  const qtyItems = entries.filter((e) => e.role === "qty");
-  const priceItems = entries.filter((e) => e.role === "price");
-  const amtItems = entries.filter((e) => e.role === "amount");
+  const qtyItems = entries.filter((e) => e.state.role === "qty");
+  const priceItems = entries.filter((e) => e.state.role === "price");
+  const amtItems = entries.filter((e) => e.state.role === "amount");
 
   qtyItems.forEach((qEntry) => {
-    const pEntry = priceItems.find((x) => Math.abs(x.origTop - qEntry.origTop) <= 6);
-    const aEntry = amtItems.find((x) => Math.abs(x.origTop - qEntry.origTop) <= 6);
+    const pEntry = priceItems.find((x) => Math.abs(x.state.y - qEntry.state.y) <= 7);
+    const aEntry = amtItems.find((x) => Math.abs(x.state.y - qEntry.state.y) <= 7);
     if (pEntry && aEntry && document.activeElement !== aEntry.box) {
       const qty = parseNum(qEntry.box.textContent);
       const price = parseNum(pEntry.box.textContent);
       if (qty > 0 && price > 0) {
         aEntry.box.textContent = fmtNum(qty * price, 2);
-        syncBoxAndMask(aEntry, htmlCoverModeEl?.value || "auto");
       }
     }
   });
+}
+
+function createEditableEntry(pageWrap, maskLayer, textLayer, cfg) {
+  const mask = document.createElement("div");
+  mask.className = "absolute pointer-events-none rounded-[1px]";
+  maskLayer.appendChild(mask);
+
+  const wrap = document.createElement("div");
+  wrap.className = "absolute select-none group";
+
+  const box = document.createElement("div");
+  box.contentEditable = "true";
+  box.dataset.htmlText = "1";
+  box.textContent = cfg.text;
+  box.className =
+    "w-full h-full text-slate-950 leading-tight outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px] whitespace-nowrap px-0.5";
+  box.style.fontSize = `${cfg.fontSize}px`;
+  box.style.fontFamily = "Helvetica, Arial, sans-serif";
+
+  const handleMove = document.createElement("button");
+  handleMove.type = "button";
+  handleMove.title = "Geser posisi";
+  handleMove.textContent = "✥";
+  handleMove.className =
+    "hidden items-center justify-center absolute -top-3.5 left-0 w-4 h-3.5 rounded bg-indigo-600 text-white text-[9px] cursor-grab active:cursor-grabbing shadow";
+
+  const handleResizeL = document.createElement("div");
+  handleResizeL.title = "Tarik kiri (panjang/pendek)";
+  handleResizeL.className =
+    "hidden absolute top-0 -left-1 w-2 h-full cursor-ew-resize bg-indigo-500/40 hover:bg-indigo-600";
+
+  const handleResizeR = document.createElement("div");
+  handleResizeR.title = "Tarik kanan (panjang/pendek)";
+  handleResizeR.className =
+    "hidden absolute top-0 -right-1 w-2 h-full cursor-ew-resize bg-indigo-500/40 hover:bg-indigo-600";
+
+  const handleResizeB = document.createElement("div");
+  handleResizeB.title = "Tarik bawah (tinggi)";
+  handleResizeB.className =
+    "hidden absolute -bottom-1 left-0 w-full h-1.5 cursor-ns-resize bg-indigo-500/40 hover:bg-indigo-600";
+
+  wrap.append(box, handleMove, handleResizeL, handleResizeR, handleResizeB);
+  textLayer.appendChild(wrap);
+
+  const entry = {
+    wrap,
+    mask,
+    box,
+    handleMove,
+    handleResizeL,
+    handleResizeR,
+    handleResizeB,
+    initialText: cfg.text,
+    state: {
+      pageWidth: cfg.pageWidth,
+      pageHeight: cfg.pageHeight,
+      x: cfg.x,
+      y: cfg.y,
+      w: cfg.w,
+      h: cfg.h,
+      isNum: cfg.isNum,
+      role: cfg.role
+    }
+  };
+
+  bindDragAndResize(entry);
+  applyEntryLayout(entry);
+
+  box.addEventListener("input", () => {
+    recalcTemplateTotals(pageWrap);
+  });
+
+  return entry;
 }
 
 pdfToHtmlBtn?.addEventListener("click", async () => {
@@ -853,10 +882,9 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     return;
   }
 
-  setStatus("Membangun template HTML dengan cover fleksibel...", "info");
+  setStatus("Membangun template HTML interaktif...", "info");
   const buf = await selectedFiles[0].arrayBuffer();
   const pdf = await window.pdfjsLib.getDocument({ data: buf }).promise;
-  const coverMode = htmlCoverModeEl?.value || "auto";
 
   htmlDocContainer.innerHTML = "";
 
@@ -869,13 +897,12 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     const bgCanvas = document.createElement("canvas");
     bgCanvas.width = viewport.width;
     bgCanvas.height = viewport.height;
-    const bgCtx = bgCanvas.getContext("2d");
-    await page.render({ canvasContext: bgCtx, viewport }).promise;
+    await page.render({ canvasContext: bgCanvas.getContext("2d"), viewport }).promise;
     const bgUrl = bgCanvas.toDataURL("image/jpeg", 0.94);
 
     const pageWrap = document.createElement("div");
     pageWrap.dataset.htmlPage = String(p);
-    pageWrap.className = "relative mx-auto mb-6 border border-slate-300 shadow bg-white overflow-hidden";
+    pageWrap.className = "relative mx-auto mb-6 border border-slate-300 shadow bg-white overflow-visible";
     pageWrap.style.width = `${viewport.width}px`;
     pageWrap.style.height = `${viewport.height}px`;
 
@@ -891,67 +918,31 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     const textLayer = document.createElement("div");
     textLayer.className = "absolute inset-0 z-20";
 
-    const colBounds = detectColumnBounds(textContent.items, viewport, scale);
     const mergedItems = mergeNearbyTextItems(textContent.items, viewport, scale);
     const entries = [];
 
     mergedItems.forEach((item) => {
-      const origWidth = Math.max(14, item.right - item.left);
       const isNum = /^[\d.,]+$/.test(item.str);
-      let role = "text";
-      let colBound = null;
+      const padX = isNum ? 6 : 2;
+      const padY = 1.5;
+      const w = Math.max(22, item.right - item.left + padX * 2);
+      const h = Math.max(14, item.height + padY * 2);
+      const x = isNum ? item.right - w + padX : item.left - padX;
+      const y = item.top - padY;
 
-      if (isNum) {
-        if (colBounds.amount && item.right >= colBounds.amount.minX && item.left <= colBounds.amount.maxX) {
-          role = "amount";
-          colBound = colBounds.amount;
-        } else if (colBounds.price && item.right >= colBounds.price.minX && item.left <= colBounds.price.maxX) {
-          role = "price";
-          colBound = colBounds.price;
-        } else if (colBounds.qty && item.right >= colBounds.qty.minX && item.left <= colBounds.qty.maxX) {
-          role = "qty";
-          colBound = colBounds.qty;
-        }
-      }
-
-      const mask = document.createElement("div");
-      mask.className = "absolute pointer-events-none rounded-[1px]";
-      maskLayer.appendChild(mask);
-
-      const box = document.createElement("div");
-      box.contentEditable = "true";
-      box.dataset.htmlText = "1";
-      box.textContent = item.str;
-      box.className =
-        "absolute text-slate-950 leading-tight outline-none focus:bg-indigo-500/10 focus:ring-1 focus:ring-indigo-500 rounded-[1px] whitespace-nowrap";
-      box.style.fontSize = `${item.fontSize}px`;
-      box.style.fontFamily = "Helvetica, Arial, sans-serif";
-      box.style.textAlign = isNum ? "right" : "left";
-
-      const entry = {
-        box,
-        mask,
-        pageWidth: viewport.width,
-        origLeft: item.left,
-        origTop: item.top,
-        origWidth,
-        origHeight: item.height,
+      const entry = createEditableEntry(pageWrap, maskLayer, textLayer, {
+        text: item.str,
         fontSize: item.fontSize,
+        pageWidth: viewport.width,
+        pageHeight: viewport.height,
+        x,
+        y,
+        w,
+        h,
         isNum,
-        role,
-        colBound,
-        initialText: item.str
-      };
-
-      syncBoxAndMask(entry, coverMode);
-
-      box.addEventListener("input", () => {
-        syncBoxAndMask(entry, htmlCoverModeEl?.value || "auto");
-        recalcTemplateTotals(pageWrap);
+        role: isNum ? "num" : "text"
       });
-
       entries.push(entry);
-      textLayer.appendChild(box);
     });
 
     pageWrap._entries = entries;
@@ -959,31 +950,40 @@ pdfToHtmlBtn?.addEventListener("click", async () => {
     htmlDocContainer.appendChild(pageWrap);
   }
 
-  setStatus("Template HTML siap! Panjang & tinggi cover menyesuaikan teks dan border kolom.", "success");
+  setStatus('Template HTML siap. Klik "Geser & Resize: OFF" untuk menggeser atau menarik panjang/tinggi cover.', "success");
+});
+
+editHtmlLayoutBtn?.addEventListener("click", () => {
+  htmlLayoutMode = !htmlLayoutMode;
+  editHtmlLayoutBtn.textContent = `Geser & Resize: ${htmlLayoutMode ? "ON" : "OFF"}`;
+  editHtmlLayoutBtn.className = htmlLayoutMode
+    ? "px-3 py-1.5 rounded-lg bg-amber-500 text-slate-950 text-xs font-semibold"
+    : "px-3 py-1.5 rounded-lg bg-amber-600/90 hover:bg-amber-500 text-white text-xs font-medium";
+
+  htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
+    (pageEl._entries || []).forEach((entry) => applyEntryLayout(entry));
+  });
 });
 
 toggleHtmlCoverBtn?.addEventListener("click", () => {
   htmlCoverVisible = !htmlCoverVisible;
   toggleHtmlCoverBtn.textContent = `Cover: ${htmlCoverVisible ? "ON" : "OFF"}`;
-  const mode = htmlCoverModeEl?.value || "auto";
   htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
-    (pageEl._entries || []).forEach((entry) => syncBoxAndMask(entry, mode));
+    (pageEl._entries || []).forEach((entry) => applyEntryLayout(entry));
   });
 });
 
 htmlCoverModeEl?.addEventListener("change", () => {
-  const mode = htmlCoverModeEl.value || "auto";
   htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
-    (pageEl._entries || []).forEach((entry) => syncBoxAndMask(entry, mode));
+    (pageEl._entries || []).forEach((entry) => applyEntryLayout(entry));
   });
 });
 
 resetHtmlPageBtn?.addEventListener("click", () => {
-  const mode = htmlCoverModeEl?.value || "auto";
   htmlDocContainer?.querySelectorAll("[data-html-page]").forEach((pageEl) => {
     (pageEl._entries || []).forEach((entry) => {
       entry.box.textContent = entry.initialText;
-      syncBoxAndMask(entry, mode);
+      applyEntryLayout(entry);
     });
     recalcTemplateTotals(pageEl);
   });
@@ -993,14 +993,26 @@ resetHtmlPageBtn?.addEventListener("click", () => {
 addHtmlRowBtn?.addEventListener("click", () => {
   const firstPage = htmlDocContainer?.querySelector("[data-html-page]");
   if (!firstPage) return;
-  const box = document.createElement("div");
-  box.contentEditable = "true";
-  box.dataset.htmlText = "1";
-  box.textContent = "Teks baru";
-  box.className = "absolute text-slate-950 bg-white/95 px-1 border border-indigo-400 text-xs whitespace-nowrap z-30";
-  box.style.left = "40px";
-  box.style.top = "40px";
-  firstPage.appendChild(box);
+  const maskLayer = firstPage.querySelector("div:nth-of-type(1)");
+  const textLayer = firstPage.querySelector("div:nth-of-type(2)");
+  if (!maskLayer || !textLayer) return;
+
+  const pageWidth = parseFloat(firstPage.style.width) || 740;
+  const pageHeight = parseFloat(firstPage.style.height) || 1050;
+  const entry = createEditableEntry(firstPage, maskLayer, textLayer, {
+    text: "Teks baru",
+    fontSize: 11,
+    pageWidth,
+    pageHeight,
+    x: 40,
+    y: 40,
+    w: 110,
+    h: 20,
+    isNum: false,
+    role: "text"
+  });
+  firstPage._entries = firstPage._entries || [];
+  firstPage._entries.push(entry);
 });
 
 printHtmlBtn?.addEventListener("click", () => {
@@ -1018,6 +1030,8 @@ printHtmlBtn?.addEventListener("click", () => {
           body { margin: 0; padding: 12px; background: #fff; font-family: Helvetica, Arial, sans-serif; }
           [data-html-page] { page-break-after: always; }
           [data-html-page]:last-child { page-break-after: auto; }
+          button[title="Geser posisi"],
+          div[title^="Tarik"] { display: none !important; }
         </style>
       </head>
       <body>${content}</body>
