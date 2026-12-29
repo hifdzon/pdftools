@@ -8,7 +8,7 @@
 </head>
 <body class="bg-slate-950 text-slate-100 min-h-screen">
   <header class="border-b border-slate-800 bg-slate-900/70 backdrop-blur sticky top-0 z-20">
-    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
+    <div class="max-w-7xl mx-auto px-4 py-4 flex items-center justify-between gap-4">
       <div>
         <h1 class="text-xl font-bold tracking-tight">PDF Tools</h1>
         <p class="text-xs text-slate-400">Proses lokal di browser — file tidak diunggah ke server</p>
@@ -24,7 +24,7 @@
     </div>
   </header>
 
-  <main class="max-w-6xl mx-auto px-4 py-8 space-y-6">
+  <main class="max-w-7xl mx-auto px-4 py-8 space-y-6">
     <!-- Tab Tool -->
     <div class="flex flex-wrap gap-2" role="tablist">
       <button type="button" data-tab="merge" class="tab-btn px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">
@@ -42,7 +42,7 @@
     </div>
 
     <!-- Upload & Drop Area -->
-    <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 transition rounded-2xl p-8 text-center bg-slate-900/50">
+    <div id="dropZone" class="border-2 border-dashed border-slate-700 hover:border-indigo-500 transition rounded-2xl p-6 text-center bg-slate-900/50">
       <input id="fileInput" type="file" accept=".pdf,application/pdf" multiple class="hidden" />
       <button id="pickBtn" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-500 font-medium text-sm">
         Pilih File PDF
@@ -85,19 +85,19 @@
       </div>
     </div>
 
-    <!-- Panel Edit (Klik & Hapus Isi Semua Halaman) -->
+    <!-- Panel Edit (Click-to-Replace Text Layer + Eraser + Hapus Halaman) -->
     <div id="panel-edit" class="tool-panel hidden bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 class="font-semibold">Klik &amp; Hapus Isi Halaman PDF</h2>
+          <h2 class="font-semibold">Edit Teks Inline (Klik Teks untuk Ganti / Hapus)</h2>
           <p class="text-sm text-slate-400">
-            Seluruh halaman tampil di bawah. Klik teks/area untuk menghapus (menutup dengan eraser putih), atau hapus halaman utuh.
+            Mode <b>Edit Teks PDF</b>: klik teks yang terdeteksi untuk menimpa &amp; mengetik ulang. Mode <b>Eraser</b>: tutup area scan/logo.
           </p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <select id="eraseExportMode" class="px-3 py-2 rounded-lg bg-slate-950 border border-slate-700 text-xs">
-            <option value="overlay">Mode Download: PDF + Eraser (teks lain tetap vector)</option>
-            <option value="flatten">Mode Download: Flatten Gambar (hapus permanen)</option>
+            <option value="overlay">Download: PDF + Edit (vector)</option>
+            <option value="flatten">Download: Flatten Gambar (permanen)</option>
           </select>
           <button id="runEraseDownload" type="button" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-sm font-medium text-white">
             Download Hasil Edit
@@ -105,30 +105,62 @@
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-4 text-xs text-slate-300 bg-slate-950/70 border border-slate-800 rounded-xl p-3">
-        <label class="flex items-center gap-2">
-          Lebar Eraser
-          <input id="eraserW" type="range" min="30" max="260" value="110" class="accent-indigo-500" />
-          <span id="eraserWVal">110px</span>
-        </label>
-        <label class="flex items-center gap-2">
-          Tinggi Eraser
-          <input id="eraserH" type="range" min="12" max="140" value="24" class="accent-indigo-500" />
-          <span id="eraserHVal">24px</span>
-        </label>
-        <span class="text-slate-400">Tips: klik kotak eraser untuk membatalkan (undo) area tersebut.</span>
+      <!-- Toolbar Edit -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-3 text-xs text-slate-300 bg-slate-950/70 border border-slate-800 rounded-xl p-3 items-center">
+        <div class="lg:col-span-3 flex items-center gap-2">
+          <label for="editToolMode" class="shrink-0">Mode:</label>
+          <select id="editToolMode" class="w-full px-2.5 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs">
+            <option value="text-layer">Edit Teks PDF (Klik Teks)</option>
+            <option value="erase">Eraser Manual (Kotak Putih)</option>
+          </select>
+        </div>
+
+        <div class="lg:col-span-3 flex items-center gap-2">
+          <label class="flex items-center gap-1.5">
+            W <input id="eraserW" type="range" min="20" max="320" value="110" class="w-20 accent-indigo-500" />
+            <span id="eraserWVal">110px</span>
+          </label>
+          <label class="flex items-center gap-1.5">
+            H <input id="eraserH" type="range" min="10" max="160" value="22" class="w-20 accent-indigo-500" />
+            <span id="eraserHVal">22px</span>
+          </label>
+        </div>
+
+        <div class="lg:col-span-4 flex items-center gap-2">
+          <button id="toggleTextBoxesBtn" type="button" class="px-3 py-2 rounded-lg bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs">
+            Sorot Area Teks: ON
+          </button>
+          <span class="text-slate-400 truncate">Kosongkan input inline = hapus teks</span>
+        </div>
+
+        <div class="lg:col-span-2 flex items-center justify-end gap-1.5">
+          <label for="editZoom" class="shrink-0">Zoom:</label>
+          <select id="editZoom" class="px-2 py-2 rounded-lg bg-slate-900 border border-slate-700 text-xs">
+            <option value="1">100%</option>
+            <option value="1.35" selected>135%</option>
+            <option value="1.75">175%</option>
+            <option value="2.1">210%</option>
+          </select>
+        </div>
       </div>
 
-      <div id="allPagesGrid" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5"></div>
+      <div id="allPagesGrid" class="grid grid-cols-1 xl:grid-cols-2 gap-6"></div>
     </div>
 
     <!-- Status -->
     <div id="statusBox" class="hidden rounded-xl border px-4 py-3 text-sm"></div>
 
-    <!-- Preview Ringkas -->
+    <!-- Preview Besar (File Pertama) -->
     <section class="space-y-3">
-      <h3 class="text-sm font-semibold text-slate-300">Preview Ringkas (File Pertama)</h3>
-      <div id="previewGrid" class="grid grid-cols-2 sm:grid-cols-4 gap-4"></div>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-slate-300">Preview Halaman (File Pertama)</h3>
+        <div class="flex items-center gap-2 text-xs">
+          <button id="previewZoomOut" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">-</button>
+          <span id="previewZoomLabel" class="text-slate-400">100%</span>
+          <button id="previewZoomIn" type="button" class="px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700">+</button>
+        </div>
+      </div>
+      <div id="previewGrid" class="grid grid-cols-1 md:grid-cols-2 gap-5"></div>
     </section>
   </main>
 
